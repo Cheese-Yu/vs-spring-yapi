@@ -2,10 +2,10 @@ const vscode = require('vscode');
 const { access, mkdir, readFile, writeFile } = require('node:fs/promises');
 const { basename, dirname, join, resolve } = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { scanJava, scanWorkspaceJava } = require('./java');
+const { scanJava, scanJavaSource, scanWorkspaceJava } = require('./java');
 const { selectRoutes, selectAllRoutes, extractWorkspaceRoutes, makeContract } = require('./contract');
 const { createApiTreeProvider } = require('./apiTree');
-const { createClient, planSave, editable, previewFields, fingerprint } = require('./yapi');
+const { createClient, interfaceUrl, planSave, editable, previewFields, fingerprint } = require('./yapi');
 const { PROJECT_TEMPLATE, projectConfigPath, parseProjectConfig, readRepositoryProject, secretKey } = require('./projects');
 const { setLanguage, t } = require('./i18n');
 
@@ -231,6 +231,52 @@ function activate(context) {
             void vscode.window.showInformationMessage(t('tree.copiedPath', { path: node.path }));
         }
     }));
+
+    /** 复制当前方法（或 API 列表选中接口）对应的 YApi 接口文档链接。 */
+    register('copyYapiUrl', async target => {
+        let document;
+        let method;
+        let path;
+        if (target?.kind === 'endpoint' && target.sourceFile) {
+            document = { uri: vscode.Uri.file(target.sourceFile) };
+            method = target.httpMethod;
+            path = target.path;
+        } else {
+            const editor = vscode.window.activeTextEditor;
+            document = editor?.document;
+            const line = editor ? editor.selection.active.line + 1 : undefined;
+            if (!document || document.languageId !== 'java' || document.uri.scheme !== 'file') {
+                throw new Error(t('ext.placeCursorInJava'));
+            }
+            const scan = await scanJavaSource({
+                extensionPath: context.extensionPath,
+                source: document.uri.fsPath,
+                content: typeof document.getText === 'function' ? document.getText() : '',
+            });
+            const routes = selectRoutes(scan, line);
+            if (!routes.length) throw new Error(t('ext.noSpringRoute'));
+            const chosen = routes.length === 1 ? { route: routes[0] } : await vscode.window.showQuickPick(
+                routes.map(route => ({ label: route.httpMethod + ' ' + route.path, route })),
+                { placeHolder: t('ext.selectRoutePlaceholder') },
+            );
+            if (!chosen) return;
+            method = chosen.route.httpMethod;
+            path = chosen.route.path;
+        }
+        const repository = await currentRepository(document);
+        const project = await projectFor(repository);
+        if (!project) throw new Error(t('ext.missingProjectConfig'));
+        const api = await clientFor(project);
+        const existing = api.findSummary ? await api.findSummary(method, path) : await api.find(method, path);
+        if (!existing?._id) {
+            throw new Error(t('ext.endpointNotFoundInYapi', { method, path }));
+        }
+        const url = interfaceUrl({ baseUrl: project.baseUrl, projectId: project.projectId, interfaceId: existing._id });
+        if (vscode.env?.clipboard?.writeText) {
+            await vscode.env.clipboard.writeText(url);
+        }
+        vscode.window.setStatusBarMessage?.(t('ext.copiedYapiUrl', { url }), 3000);
+    });
 
     /** 打开当前仓库的 .vscode/spring-yapi.json，不存在时自动生成默认模板。 */
     register('configure', async () => {

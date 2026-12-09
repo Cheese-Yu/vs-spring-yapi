@@ -51,6 +51,21 @@ async function scanJava({ extensionPath, source, files }) {
     });
 }
 
+/** 直接解析单个 Java 源码文本，无需读取磁盘或扫描整个工作区。 */
+async function scanJavaSource({ extensionPath, source, content }) {
+    const parser = await getJavaParser(extensionPath);
+    const types = [];
+    const methods = [];
+    parseJavaUnit(parser, content, {
+        sourceFile: source,
+        selected: true,
+        scanAll: false,
+        types,
+        methods,
+    });
+    return { types, methods };
+}
+
 /** 预筛包含 @Controller / @RestController 的源码文件后批量解析工作区全部接口。 */
 async function scanWorkspaceJava({ extensionPath, files }) {
     return scanFiles({
@@ -61,4 +76,4 @@ async function scanWorkspaceJava({ extensionPath, files }) {
     });
 }
 
-module.exports = { scanJava, scanWorkspaceJava };
+module.exports = { scanJava, scanJavaSource, scanWorkspaceJava };

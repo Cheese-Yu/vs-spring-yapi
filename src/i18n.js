@@ -113,6 +113,14 @@ const MESSAGES = {
         en: 'Please open a file inside the local repository to sync.',
         zh: '请在要同步的本地仓库中打开文件。',
     },
+    'ext.endpointNotFoundInYapi': {
+        en: 'Endpoint {method} {path} was not found in YApi. Please preview and publish it first.',
+        zh: 'YApi 中未找到接口 {method} {path}，请先预览并发布。',
+    },
+    'ext.copiedYapiUrl': {
+        en: 'Copied YApi link: {url}',
+        zh: '已复制 YApi 链接：{url}',
+    },
 
     // 项目配置
     'project.defaultName': {

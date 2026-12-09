@@ -16,6 +16,11 @@ function normalizeBase(input) {
     return url.href.replace(/\/+$/, '');
 }
 
+/** 拼接标准 YApi 接口文档页面地址。 */
+function interfaceUrl({ baseUrl, projectId, interfaceId }) {
+    return `${normalizeBase(baseUrl)}/project/${projectId}/interface/api/${interfaceId}`;
+}
+
 /** 读写 YApi 并统一处理 HTTP 和业务错误，避免在报错里包含项目 Token。 */
 function createClient({ baseUrl, projectId, token, fetcher = fetch }) {
     /** 按 YApi 的协议发送 JSON，禁止重定向把凭据带到另一个站点。 */
@@ -56,8 +61,8 @@ function createClient({ baseUrl, projectId, token, fetcher = fetch }) {
         return item;
     }
 
-    /** 从项目级列表查找唯一的同方法同路径接口，避免预览过期时重复创建。 */
-    async function find(method, path) {
+    /** 从项目级列表查找唯一的同方法同路径接口摘要，避免预览过期时重复创建。 */
+    async function findSummary(method, path) {
         const matches = [];
         for (let page = 1; ; page++) {
             const data = await request('/api/interface/list', { project_id: projectId, page, limit: 100 });
@@ -71,7 +76,17 @@ function createClient({ baseUrl, projectId, token, fetcher = fetch }) {
                 || (!Number.isFinite(count) && !Number.isFinite(pages) && data.list.length < 100)) break;
             if (page >= 250) throw new Error(t('yapi.listTooLarge'));
         }
-        return matches.length ? detail(matches[0]._id) : undefined;
+        const match = matches[0];
+        if (match?.project_id !== undefined && String(match.project_id) !== String(projectId)) {
+            throw new Error(t('yapi.projectMismatch'));
+        }
+        return match;
+    }
+
+    /** 从项目级列表查找唯一的同方法同路径接口并读取完整详情。 */
+    async function find(method, path) {
+        const match = await findSummary(method, path);
+        return match ? detail(match._id) : undefined;
     }
 
     /** 查询项目现有的 YApi 分组，新增接口时供用户选择。 */
@@ -86,7 +101,7 @@ function createClient({ baseUrl, projectId, token, fetcher = fetch }) {
         return request('/api/interface/save', undefined, payload);
     }
 
-    return { find, categories, save };
+    return { find, findSummary, categories, save };
 }
 
 /** 合并重新生成的参数和线上同名参数的说明、示例及 YApi 字段标识。 */
@@ -251,4 +266,4 @@ function fingerprint(value) {
     });
 }
 
-module.exports = { createClient, normalizeBase, planSave, editable, previewFields, fingerprint };
+module.exports = { createClient, normalizeBase, interfaceUrl, planSave, editable, previewFields, fingerprint };

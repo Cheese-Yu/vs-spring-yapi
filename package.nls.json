@@ -10,6 +10,7 @@
   "cmd.toggleGroupBy.title": "Switch Grouping (Controller / Path)",
   "cmd.openEndpoint.title": "Open Source File",
   "cmd.copyEndpointPath.title": "Copy Path",
+  "cmd.copyYapiUrl.title": "YApi: Copy API Doc Link",
   "view.container.title": "Spring YApi",
   "view.apiList.name": "API Endpoints",
   "view.apiList.welcome": "No Spring MVC endpoints found in the current workspace.\nMake sure a local Java project with @RestController or @Controller classes is open.\n[Refresh](command:springYapi.refreshApiList)",

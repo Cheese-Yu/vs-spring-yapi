@@ -89,6 +89,8 @@ function createEditorHarness(language = 'zh-cn', overrides = {}) {
     const diffs = [];
     const opened = [];
     const quickPicks = [];
+    const copied = [];
+    const statusMessages = [];
     const folders = ['/demo/alpha', '/demo/beta'].map(fsPath => ({ uri: { scheme: 'file', fsPath } }));
     const files = new Map([
         [projectConfigPath('/demo/alpha'), JSON.stringify(alpha)],
@@ -106,7 +108,12 @@ function createEditorHarness(language = 'zh-cn', overrides = {}) {
     };
     const mockGit = new Set(['/demo/alpha/.git', '/demo/beta/.git', '/demo/beta/nested/.git']);
     const vscode = {
-        env: { language },
+        env: {
+            language,
+            clipboard: {
+                writeText: async text => { copied.push(text); },
+            },
+        },
         workspace: {
             workspaceFolders: folders,
             workspaceFile: { scheme: 'file', fsPath: '/demo/repos.code-workspace' },
@@ -135,6 +142,7 @@ function createEditorHarness(language = 'zh-cn', overrides = {}) {
                 throw new Error('无需选择 YApi 项目');
             },
             showInformationMessage: () => {},
+            setStatusBarMessage: (message, timeout) => { statusMessages.push({ message, timeout }); },
             showWarningMessage: async () => '发布到 YApi',
             showErrorMessage: message => errors.push(message),
             showTextDocument: async doc => { opened.push(doc.uri.fsPath); },
@@ -172,13 +180,17 @@ function createEditorHarness(language = 'zh-cn', overrides = {}) {
                 files.set(path, content);
             },
         };
-        if (name === './java') return { scanJava: async () => ({ methods: state.methods, types: [] }) };
+        if (name === './java') return {
+            scanJava: async () => ({ methods: state.methods, types: [] }),
+            scanJavaSource: async () => ({ methods: state.methods, types: [] }),
+        };
         if (name === './yapi') return {
             ...requireFromExtension(name),
             createClient: config => {
                 calls.push({ projectId: config.projectId, token: config.token });
                 return {
                     find: async (method, path) => state.remote.get(method + ' ' + path),
+                    findSummary: async (method, path) => state.remote.get(method + ' ' + path),
                     categories: async () => state.categories,
                     save: async payload => calls.push({
                         savedProject: payload.project_id,
@@ -197,13 +209,18 @@ function createEditorHarness(language = 'zh-cn', overrides = {}) {
     });
 
     /** 切换到指定库中的 Java 文件；已经生成的预览仍引用原文件。 */
-    function open(relativePath) {
+    function open(relativePath, docOverrides = {}) {
         vscode.window.activeTextEditor = {
-            document: { languageId: 'java', uri: { scheme: 'file', fsPath: '/demo/' + relativePath } },
+            document: {
+                languageId: 'java',
+                uri: { scheme: 'file', fsPath: '/demo/' + relativePath },
+                getText: () => '',
+                ...docOverrides,
+            },
             selection: { active: { line: 1 } },
         };
     }
-    return { commands, errors, calls, diffs, opened, quickPicks, files, state, vscode, open };
+    return { commands, errors, calls, diffs, opened, quickPicks, copied, statusMessages, files, state, vscode, open };
 }
 
 test('切换仓库后，发布仍使用预览所属的仓库和 Token', async () => {
@@ -405,4 +422,79 @@ test('从左侧文件树右键 .java 文件可直接预览整文件，且所有�
     assert.deepEqual(harness.errors, []);
     assert.equal(harness.diffs.length, 2);
     assert.deepEqual(Object.keys(JSON.parse(harness.diffs[1])), ['GET /status']);
+});
+
+test('支持在编辑器右键和 API 列表右键复制 YApi 接口文档链接，并通过状态栏自动消失提示', async () => {
+    const pkg = require('../package.json');
+    const en = require('../package.nls.json');
+    const zh = require('../package.nls.zh-cn.json');
+    const { createClient, interfaceUrl } = require('../src/yapi');
+
+    assert.equal(
+        interfaceUrl({ baseUrl: 'https://yapi.example.test/server/', projectId: '2', interfaceId: 10 }),
+        'https://yapi.example.test/server/project/2/interface/api/10',
+    );
+    assert.ok(pkg.contributes.menus['editor/context'].some(item => (
+        item.command === 'springYapi.copyYapiUrl' && item.when.includes('editorLangId == java')
+    )));
+    assert.ok(pkg.contributes.menus['view/item/context'].some(item => (
+        item.command === 'springYapi.copyYapiUrl' && item.group.startsWith('1_actions@')
+    )));
+    assert.ok(pkg.contributes.menus['view/item/context'].some(item => (
+        item.command === 'springYapi.copyYapiUrl' && item.group.startsWith('inline@')
+    )));
+    assert.ok(en['cmd.copyYapiUrl.title'].startsWith('YApi: '));
+    assert.ok(zh['cmd.copyYapiUrl.title'].startsWith('YApi: '));
+
+    // 1. 编辑器右键触发（即使文件有未保存修改也能正常复制）。
+    const harness = createEditorHarness('zh-cn');
+    harness.open('beta/OrderController.java', { isDirty: true });
+    await harness.commands.get('springYapi.copyYapiUrl')();
+    assert.deepEqual(harness.errors, []);
+    assert.deepEqual(harness.copied, ['https://yapi.example.test/project/2/interface/api/10']);
+    assert.deepEqual(harness.statusMessages, [{
+        message: '已复制 YApi 链接：https://yapi.example.test/project/2/interface/api/10',
+        timeout: 3000,
+    }]);
+
+    // 2. 侧边栏 API 列表右键触发（无需激活编辑器）。
+    const treeHarness = createEditorHarness('en');
+    await treeHarness.commands.get('springYapi.copyYapiUrl')({
+        kind: 'endpoint',
+        httpMethod: 'GET',
+        path: '/status',
+        sourceFile: '/demo/alpha/OrderController.java',
+    });
+    assert.deepEqual(treeHarness.errors, []);
+    assert.deepEqual(treeHarness.copied, ['https://yapi.example.test/project/1/interface/api/10']);
+    assert.deepEqual(treeHarness.statusMessages, [{
+        message: 'Copied YApi link: https://yapi.example.test/project/1/interface/api/10',
+        timeout: 3000,
+    }]);
+
+    // 3. YApi 远端不存在该接口时给出清晰错误，不写入剪贴板。
+    const missingHarness = createEditorHarness('zh-cn', { remote: new Map() });
+    missingHarness.open('beta/OrderController.java');
+    await missingHarness.commands.get('springYapi.copyYapiUrl')();
+    assert.deepEqual(missingHarness.copied, []);
+    assert.deepEqual(missingHarness.statusMessages, []);
+    assert.match(missingHarness.errors[0], /未找到接口 GET \/status/);
+
+    // 4. findSummary 仅调用 /api/interface/list，不额外请求 /api/interface/get。
+    const requestedPaths = [];
+    const api = createClient({
+        baseUrl: 'https://yapi.example.test',
+        projectId: '2',
+        token: 'tok',
+        fetcher: async url => {
+            requestedPaths.push(url.pathname);
+            return Response.json({
+                errcode: 0,
+                data: { total: 1, count: 1, list: [{ _id: 88, project_id: 2, method: 'GET', path: '/status' }] },
+            });
+        },
+    });
+    const summary = await api.findSummary('GET', '/status');
+    assert.equal(summary._id, 88);
+    assert.deepEqual(requestedPaths, ['/api/interface/list']);
 });
