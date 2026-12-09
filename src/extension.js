@@ -106,31 +106,17 @@ function activate(context) {
     }
 
     let apiTreeProvider;
-    let treeView;
-    const syncFilterState = ({ query, matchedCount, totalCount }) => {
-        if (typeof vscode.commands?.executeCommand === 'function') {
-            void vscode.commands.executeCommand('setContext', 'springYapi.apiListFiltered', Boolean(query));
-        }
-        if (treeView) {
-            // 无匹配结果时清空 message，避免遮挡 VS Code 的 viewsWelcome 空搜索引导视图。
-            treeView.message = query && matchedCount > 0
-                ? t('tree.searchSummary', { query, matched: matchedCount, total: totalCount })
-                : undefined;
-        }
-    };
     if (typeof vscode.window?.createTreeView === 'function' && typeof vscode.EventEmitter === 'function') {
         apiTreeProvider = createApiTreeProvider({
             vscode,
             scanWorkspace: scanWorkspaceEndpoints,
             workspaceState: context.workspaceState,
             getWorkspaceFolders: () => (vscode.workspace.workspaceFolders || []).filter(folder => folder.uri.scheme === 'file'),
-            onStateChange: syncFilterState,
         });
-        treeView = vscode.window.createTreeView('springYapi.apiList', {
+        const treeView = vscode.window.createTreeView('springYapi.apiList', {
             treeDataProvider: apiTreeProvider,
             showCollapseAll: true,
         });
-        syncFilterState({ query: '', matchedCount: 0, totalCount: 0 });
         context.subscriptions.push(apiTreeProvider, treeView);
 
         let refreshTimer;
@@ -161,41 +147,9 @@ function activate(context) {
     }
 
     context.subscriptions.push(vscode.commands.registerCommand('springYapi.searchApiList', async () => {
-        if (!apiTreeProvider) return;
-        const previousQuery = apiTreeProvider.getSearchQuery();
-        if (typeof vscode.window?.createInputBox === 'function') {
-            const inputBox = vscode.window.createInputBox();
-            inputBox.title = t('tree.searchTitle');
-            inputBox.placeholder = t('tree.searchPlaceholder');
-            inputBox.value = previousQuery;
-            let accepted = false;
-            inputBox.onDidChangeValue(value => {
-                apiTreeProvider.setSearchQuery(value);
-            });
-            inputBox.onDidAccept(() => {
-                accepted = true;
-                apiTreeProvider.setSearchQuery(inputBox.value);
-                inputBox.hide();
-            });
-            inputBox.onDidHide(() => {
-                if (!accepted) apiTreeProvider.setSearchQuery(previousQuery);
-                inputBox.dispose();
-            });
-            inputBox.show();
-            return;
-        }
-        if (typeof vscode.window?.showInputBox === 'function') {
-            const value = await vscode.window.showInputBox({
-                title: t('tree.searchTitle'),
-                placeHolder: t('tree.searchPlaceholder'),
-                value: previousQuery,
-            });
-            if (value !== undefined) apiTreeProvider.setSearchQuery(value);
-        }
-    }));
-
-    context.subscriptions.push(vscode.commands.registerCommand('springYapi.clearApiSearch', () => {
-        apiTreeProvider?.clearSearch();
+        if (typeof vscode.commands?.executeCommand !== 'function') return;
+        await vscode.commands.executeCommand('springYapi.apiList.focus');
+        await vscode.commands.executeCommand('list.find');
     }));
 
     context.subscriptions.push(vscode.commands.registerCommand('springYapi.refreshApiList', () => {

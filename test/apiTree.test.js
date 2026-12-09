@@ -6,7 +6,7 @@ const path = require('node:path');
 const { before, after, test } = require('node:test');
 const { scanWorkspaceJava } = require('../src/java');
 const { extractWorkspaceRoutes } = require('../src/contract');
-const { extractPathPrefix, filterEndpoints, buildApiTree, createApiTreeProvider } = require('../src/apiTree');
+const { extractPathPrefix, buildApiTree, createApiTreeProvider } = require('../src/apiTree');
 const { setLanguage } = require('../src/i18n');
 
 setLanguage('zh-cn');
@@ -214,7 +214,10 @@ test('TreeDataProvider 支持懒加载、切换分组持久化与手动刷新', 
     const children = await provider.getChildren(roots[0]);
     const endpointItem = provider.getTreeItem(children[0]);
     assert.equal(endpointItem.contextValue, 'endpoint');
-    assert.equal(endpointItem.label, 'GET /api/orders/{id}');
+    assert.equal(endpointItem.label, 'GET /api/orders/{id} 查询订单详情');
+    assert.equal(endpointItem.description, undefined);
+    assert.equal(endpointItem.command.arguments[0].path, '/api/orders/{id}');
+    assert.equal(provider.getTreeItem({ ...children[0], title: undefined }).label, 'GET /api/orders/{id}');
     assert.equal(endpointItem.command.command, 'springYapi.openEndpoint');
     assert.equal(endpointItem.iconPath.color.id, 'charts.green');
 
@@ -233,140 +236,7 @@ test('TreeDataProvider 支持懒加载、切换分组持久化与手动刷新', 
     assert.ok(changeEvents.length >= 2);
 });
 
-test('支持按路径、HTTP 方法、注释、Controller 与模块名进行空格分词搜索，并实时通知过滤状态', async () => {
-    const sampleEndpoints = [
-        {
-            httpMethod: 'GET',
-            path: '/api/orders/{id}',
-            title: '查询订单详情',
-            methodName: 'detail',
-            owner: 'com.demo.order.OrderController',
-            ownerName: 'OrderController',
-            ownerDoc: '订单管理接口',
-            ownerBasePath: '/api/orders',
-            ownerStart: 3,
-            sourceFile: orderControllerPath,
-            start: 7,
-            end: 8,
-        },
-        {
-            httpMethod: 'POST',
-            path: '/api/orders',
-            title: '创建订单',
-            methodName: 'create',
-            owner: 'com.demo.order.OrderController',
-            ownerName: 'OrderController',
-            ownerDoc: '订单管理接口',
-            ownerBasePath: '/api/orders',
-            ownerStart: 3,
-            sourceFile: orderControllerPath,
-            start: 10,
-            end: 11,
-        },
-        {
-            httpMethod: 'DELETE',
-            path: '/api/v1/users/{uid}',
-            title: 'remove',
-            methodName: 'remove',
-            owner: 'com.demo.user.UserController',
-            ownerName: 'UserController',
-            ownerDoc: '',
-            ownerBasePath: '/api/v1/users',
-            ownerStart: 3,
-            sourceFile: userControllerPath,
-            start: 5,
-            end: 6,
-        },
-    ];
-
-    // 多词 AND 搜索（大小写不敏感）
-    assert.equal(filterEndpoints(sampleEndpoints, '   ').length, 3);
-    assert.deepEqual(
-        filterEndpoints(sampleEndpoints, 'get orders').map(e => `${e.httpMethod} ${e.path}`),
-        ['GET /api/orders/{id}'],
-    );
-    assert.deepEqual(
-        filterEndpoints(sampleEndpoints, '创建订单').map(e => e.methodName),
-        ['create'],
-    );
-    assert.deepEqual(
-        filterEndpoints(sampleEndpoints, 'UserController remove').map(e => e.path),
-        ['/api/v1/users/{uid}'],
-    );
-    assert.deepEqual(filterEndpoints(sampleEndpoints, 'nonexistent'), []);
-
-    // buildApiTree 支持按模块名与路径前缀分组下的关键词过滤
-    const moduleFiltered = buildApiTree(sampleEndpoints, {
-        groupBy: 'controller',
-        query: 'order-service post',
-        workspaceFolders: [{ name: 'demo', fsPath: workspaceDir }],
-    });
-    assert.equal(moduleFiltered.length, 1);
-    assert.equal(moduleFiltered[0].kind, 'controller');
-    assert.deepEqual(moduleFiltered[0].children.map(n => `${n.httpMethod} ${n.path}`), ['POST /api/orders']);
-
-    const pathFiltered = buildApiTree(sampleEndpoints, {
-        groupBy: 'path',
-        query: 'users',
-        workspaceFolders: [{ name: 'demo', fsPath: workspaceDir }],
-    });
-    assert.equal(pathFiltered.length, 1);
-    assert.equal(pathFiltered[0].kind, 'prefix');
-    assert.equal(pathFiltered[0].label, '/api/v1/users');
-
-    // TreeDataProvider 搜索不重复扫描，并触发 onStateChange
-    let scanCalls = 0;
-    const states = [];
-    const mockVscode = {
-        EventEmitter: class {
-            constructor() { this.event = listener => { this.listener = listener; return { dispose: () => {} }; }; }
-            fire() { if (this.listener) this.listener(); }
-            dispose() {}
-        },
-        TreeItem: class {
-            constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; }
-        },
-        TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
-        ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
-        ThemeColor: class { constructor(id) { this.id = id; } },
-        Uri: { file: fsPath => ({ scheme: 'file', fsPath }) },
-        window: { showErrorMessage: () => {} },
-    };
-
-    const provider = createApiTreeProvider({
-        vscode: mockVscode,
-        scanWorkspace: async () => {
-            scanCalls += 1;
-            return sampleEndpoints;
-        },
-        getWorkspaceFolders: () => [{ name: 'demo', uri: { fsPath: workspaceDir } }],
-        onStateChange: state => states.push(state),
-    });
-
-    await provider.getChildren();
-    assert.equal(scanCalls, 1);
-    assert.deepEqual(states.at(-1), { query: '', matchedCount: 3, totalCount: 3 });
-
-    provider.setSearchQuery('  GET orders  ');
-    assert.equal(provider.getSearchQuery(), 'GET orders');
-    assert.deepEqual(states.at(-1), { query: 'GET orders', matchedCount: 1, totalCount: 3 });
-    const filteredRoots = await provider.getChildren();
-    assert.equal(scanCalls, 1);
-    assert.equal(filteredRoots.length, 1);
-    assert.equal(filteredRoots[0].children.length, 1);
-
-    provider.setSearchQuery('no-match');
-    assert.deepEqual(await provider.getChildren(), []);
-    assert.deepEqual(states.at(-1), { query: 'no-match', matchedCount: 0, totalCount: 3 });
-
-    provider.clearSearch();
-    assert.equal(provider.getSearchQuery(), '');
-    const restoredRoots = await provider.getChildren();
-    assert.equal(restoredRoots.length, 2);
-    assert.deepEqual(states.at(-1), { query: '', matchedCount: 3, totalCount: 3 });
-});
-
-test('package.json 正确注册左侧活动栏图标、API 列表视图、搜索菜单与双语文案', () => {
+test('package.json 正确注册左侧活动栏图标、API 列表视图、菜单与双语文案', () => {
     const pkg = require('../package.json');
     const en = require('../package.nls.json');
     const zh = require('../package.nls.zh-cn.json');
@@ -378,30 +248,17 @@ test('package.json 正确注册左侧活动栏图标、API 列表视图、搜索
     const view = pkg.contributes.views.springYapi.find(item => item.id === 'springYapi.apiList');
     assert.ok(view, '应注册 springYapi.apiList 视图');
 
-    const welcome = pkg.contributes.viewsWelcome.find(item => (
-        item.view === 'springYapi.apiList' && item.when === '!springYapi.apiListFiltered'
-    ));
+    const welcome = pkg.contributes.viewsWelcome.find(item => item.view === 'springYapi.apiList');
     assert.ok(welcome, '应注册空状态引导 viewsWelcome');
-
-    const emptySearchWelcome = pkg.contributes.viewsWelcome.find(item => (
-        item.view === 'springYapi.apiList' && item.when === 'springYapi.apiListFiltered'
-    ));
-    assert.ok(emptySearchWelcome, '应注册搜索无结果引导 viewsWelcome');
 
     const titleMenus = pkg.contributes.menus['view/title'];
     assert.ok(titleMenus.some(item => item.command === 'springYapi.searchApiList' && item.when === 'view == springYapi.apiList'));
-    assert.ok(titleMenus.some(item => (
-        item.command === 'springYapi.clearApiSearch'
-        && item.when === 'view == springYapi.apiList && springYapi.apiListFiltered'
-    )));
 
     for (const key of [
         'view.container.title',
         'view.apiList.name',
         'view.apiList.welcome',
-        'view.apiList.emptySearch',
         'cmd.searchApiList.title',
-        'cmd.clearApiSearch.title',
         'cmd.refreshApiList.title',
         'cmd.toggleGroupBy.title',
         'cmd.openEndpoint.title',
@@ -412,105 +269,28 @@ test('package.json 正确注册左侧活动栏图标、API 列表视图、搜索
     }
 });
 
-test('扩展命令 springYapi.searchApiList 支持实时输入过滤、Esc 撤销与清除搜索', async () => {
+test('springYapi.searchApiList 聚焦列表视图并唤起原生内联搜索框 (list.find)', async () => {
     const Module = require('node:module');
     const extensionEntry = path.resolve(extensionRoot, 'src', 'extension.js');
-    const javaEntry = path.resolve(extensionRoot, 'src', 'java.js');
     const commands = new Map();
-    const contexts = new Map();
-    let treeView;
-    let treeDataProvider;
-    const inputBoxes = [];
+    const executed = [];
 
     const mockVscode = {
         env: { language: 'zh-cn' },
-        EventEmitter: class {
-            constructor() { this.event = listener => { this.listener = listener; return { dispose: () => {} }; }; }
-            fire() { if (this.listener) this.listener(); }
-            dispose() {}
-        },
-        TreeItem: class {
-            constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; }
-        },
-        TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
-        ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
-        ThemeColor: class { constructor(id) { this.id = id; } },
-        Uri: { file: fsPath => ({ scheme: 'file', fsPath }) },
-        RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
         workspace: {
-            workspaceFolders: [{ name: 'demo', uri: { scheme: 'file', fsPath: workspaceDir } }],
             registerTextDocumentContentProvider: () => ({ dispose: () => {} }),
             onDidCloseTextDocument: () => ({ dispose: () => {} }),
-            findFiles: async () => [{ fsPath: orderControllerPath }, { fsPath: userControllerPath }],
         },
         commands: {
             registerCommand: (id, handler) => { commands.set(id, handler); return { dispose: () => {} }; },
-            executeCommand: async (id, key, value) => {
-                if (id === 'setContext') contexts.set(key, value);
-            },
+            executeCommand: async id => { executed.push(id); },
         },
-        window: {
-            createTreeView: (_id, options) => {
-                treeDataProvider = options.treeDataProvider;
-                treeView = { message: undefined, dispose: () => {} };
-                return treeView;
-            },
-            createInputBox: () => {
-                const listeners = { change: [], accept: [], hide: [] };
-                const box = {
-                    title: '',
-                    placeholder: '',
-                    value: '',
-                    disposed: false,
-                    shown: false,
-                    onDidChangeValue: fn => { listeners.change.push(fn); return { dispose: () => {} }; },
-                    onDidAccept: fn => { listeners.accept.push(fn); return { dispose: () => {} }; },
-                    onDidHide: fn => { listeners.hide.push(fn); return { dispose: () => {} }; },
-                    show: () => { box.shown = true; },
-                    hide: () => { listeners.hide.forEach(fn => fn()); },
-                    dispose: () => { box.disposed = true; },
-                    type: val => { box.value = val; listeners.change.forEach(fn => fn(val)); },
-                    accept: () => { listeners.accept.forEach(fn => fn()); },
-                };
-                inputBoxes.push(box);
-                return box;
-            },
-            showErrorMessage: () => {},
-            showInformationMessage: () => {},
-        },
+        window: {},
     };
 
     const originalLoad = Module._load;
     const savedExt = require.cache[extensionEntry];
-    const savedJava = require.cache[javaEntry];
     delete require.cache[extensionEntry];
-    require.cache[javaEntry] = {
-        id: javaEntry,
-        filename: javaEntry,
-        loaded: true,
-        exports: {
-            scanJava: async () => ({ methods: [], types: [] }),
-            scanWorkspaceJava: async () => ({
-                methods: [
-                    {
-                        start: 7, end: 8, owner: 'com.demo.order.OrderController', ownerStart: 3,
-                        ownerDoc: '订单管理接口', sourceFile: orderControllerPath,
-                        name: 'detail', doc: '查询订单详情', returnType: 'String', parameters: [],
-                        annotations: { GetMapping: { value: '/{id}' } },
-                        ownerAnnotations: { RequestMapping: { value: '/api/orders' } },
-                    },
-                    {
-                        start: 5, end: 6, owner: 'com.demo.user.UserController', ownerStart: 3,
-                        ownerDoc: '', sourceFile: userControllerPath,
-                        name: 'remove', doc: '', returnType: 'void', parameters: [],
-                        annotations: { DeleteMapping: { value: '/{uid}' } },
-                        ownerAnnotations: { RequestMapping: { value: '/api/v1/users' } },
-                    },
-                ],
-                types: [],
-            }),
-        },
-    };
     Module._load = function patchedLoad(request, parent, isMain) {
         if (request === 'vscode') return mockVscode;
         return originalLoad.call(this, request, parent, isMain);
@@ -525,54 +305,11 @@ test('扩展命令 springYapi.searchApiList 支持实时输入过滤、Esc 撤�
             secrets: { get: async () => undefined },
         });
 
-        assert.equal(contexts.get('springYapi.apiListFiltered'), false);
-        assert.equal(treeView.message, undefined);
-
-        // 初次加载列表（2 个接口）
-        const initialRoots = await treeDataProvider.getChildren();
-        assert.equal(initialRoots.length, 2);
-
-        // 打开搜索框，实时输入过滤，按 Enter 确认
         await commands.get('springYapi.searchApiList')();
-        const box1 = inputBoxes[0];
-        assert.equal(box1.shown, true);
-        box1.type('orders');
-        assert.equal(contexts.get('springYapi.apiListFiltered'), true);
-        assert.equal(treeView.message, '搜索：“orders”（1/2）');
-        box1.accept();
-        assert.equal(box1.disposed, true);
-        assert.equal(treeDataProvider.getSearchQuery(), 'orders');
-
-        // 再次打开搜索框（预填当前关键词），修改后按 Esc 取消，应恢复之前的过滤词
-        await commands.get('springYapi.searchApiList')();
-        const box2 = inputBoxes[1];
-        assert.equal(box2.value, 'orders');
-        box2.type('users');
-        assert.equal(treeView.message, '搜索：“users”（1/2）');
-        box2.hide();
-        assert.equal(treeDataProvider.getSearchQuery(), 'orders');
-        assert.equal(treeView.message, '搜索：“orders”（1/2）');
-
-        // 无匹配结果时应清空 treeView.message 以显示 viewsWelcome 空搜索引导，同时保留过滤上下文
-        await commands.get('springYapi.searchApiList')();
-        const box3 = inputBoxes[2];
-        box3.type('nonexistent');
-        box3.accept();
-        assert.equal(treeDataProvider.getSearchQuery(), 'nonexistent');
-        assert.equal(contexts.get('springYapi.apiListFiltered'), true);
-        assert.equal(treeView.message, undefined);
-        assert.deepEqual(await treeDataProvider.getChildren(), []);
-
-        // 清除搜索
-        await commands.get('springYapi.clearApiSearch')();
-        assert.equal(treeDataProvider.getSearchQuery(), '');
-        assert.equal(contexts.get('springYapi.apiListFiltered'), false);
-        assert.equal(treeView.message, undefined);
+        assert.deepEqual(executed, ['springYapi.apiList.focus', 'list.find']);
     } finally {
         Module._load = originalLoad;
         if (savedExt) require.cache[extensionEntry] = savedExt;
         else delete require.cache[extensionEntry];
-        if (savedJava) require.cache[javaEntry] = savedJava;
-        else delete require.cache[javaEntry];
     }
 });
