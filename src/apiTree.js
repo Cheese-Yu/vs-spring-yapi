@@ -65,16 +65,35 @@ function formatControllerDescription(ownerDoc, ownerBasePath, count) {
     return hint ? `${hint} · ${count}` : String(count);
 }
 
-/** 将扁平接口列表构建为树结构，支持按 Controller（多模块自适应）或按路径前缀分组。 */
-function buildApiTree(endpoints, options = {}) {
-    const groupBy = options.groupBy === 'path' ? 'path' : 'controller';
-    const workspaceFolders = options.workspaceFolders || [];
-    if (!endpoints.length) return [];
+/** 归一化搜索关键词（去除首尾空白）。 */
+function normalizeSearchQuery(query) {
+    return String(query || '').trim();
+}
 
-    const enriched = endpoints.map(ep => {
-        const info = resolveModuleInfo(ep.sourceFile, workspaceFolders);
-        return { ...ep, ...info };
+/** 按空格分词的不区分大小写过滤，所有关键词均需命中接口路径、方法、注释、Controller 或模块名。 */
+function filterEndpoints(endpoints, query) {
+    const tokens = normalizeSearchQuery(query).toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return endpoints;
+    return endpoints.filter(ep => {
+        const haystack = [
+            ep.httpMethod,
+            ep.path,
+            ep.title,
+            ep.methodName,
+            ep.ownerName,
+            ep.owner,
+            ep.ownerDoc,
+            ep.folderName,
+            ep.subModule,
+            ep.relativePath,
+        ].filter(Boolean).join('\n').toLowerCase();
+        return tokens.every(token => haystack.includes(token));
     });
+}
+
+/** 从已补充模块信息的接口列表构建树结构。 */
+function buildTreeFromEnriched(enriched, { groupBy, workspaceFolders }) {
+    if (!enriched.length) return [];
 
     if (groupBy === 'path') {
         const groups = new Map();
@@ -129,6 +148,20 @@ function buildApiTree(endpoints, options = {}) {
             description: String(list.length),
             children: groupByController(list),
         }));
+}
+
+/** 将扁平接口列表构建为树结构，支持按关键词过滤及按 Controller（多模块自适应）或按路径前缀分组。 */
+function buildApiTree(endpoints, options = {}) {
+    const groupBy = options.groupBy === 'path' ? 'path' : 'controller';
+    const workspaceFolders = options.workspaceFolders || [];
+    if (!endpoints.length) return [];
+
+    const enriched = endpoints.map(ep => {
+        const info = resolveModuleInfo(ep.sourceFile, workspaceFolders);
+        return { ...ep, ...info };
+    });
+    const filtered = filterEndpoints(enriched, options.query);
+    return buildTreeFromEnriched(filtered, { groupBy, workspaceFolders });
 }
 
 /** 按 Controller 类分组并按源码行号排序其接口。 */
@@ -191,11 +224,23 @@ function toEndpointNode(ep) {
 }
 
 /** 创建 VS Code 侧边栏 API 列表的 TreeDataProvider。 */
-function createApiTreeProvider({ vscode, scanWorkspace, workspaceState, getWorkspaceFolders }) {
+function createApiTreeProvider({ vscode, scanWorkspace, workspaceState, getWorkspaceFolders, onStateChange }) {
     const emitter = new vscode.EventEmitter();
     let groupBy = workspaceState?.get(GROUP_BY_KEY) === 'path' ? 'path' : 'controller';
+    let searchQuery = '';
     let cachedEndpoints;
     let loadingPromise;
+
+    function currentWorkspaceFolders() {
+        return getWorkspaceFolders().map(folder => ({
+            name: folder.name,
+            fsPath: folder.uri.fsPath,
+        }));
+    }
+
+    function notifyState(matchedCount, totalCount) {
+        onStateChange?.({ query: searchQuery, matchedCount, totalCount });
+    }
 
     async function loadEndpoints() {
         if (cachedEndpoints !== undefined) return cachedEndpoints;
@@ -221,6 +266,25 @@ function createApiTreeProvider({ vscode, scanWorkspace, workspaceState, getWorks
     const provider = {
         onDidChangeTreeData: emitter.event,
         getGroupBy: () => groupBy,
+        getSearchQuery: () => searchQuery,
+        setSearchQuery(query) {
+            const next = normalizeSearchQuery(query);
+            if (next === searchQuery) return searchQuery;
+            searchQuery = next;
+            if (cachedEndpoints !== undefined) {
+                const workspaceFolders = currentWorkspaceFolders();
+                const enriched = cachedEndpoints.map(ep => ({ ...ep, ...resolveModuleInfo(ep.sourceFile, workspaceFolders) }));
+                const filtered = filterEndpoints(enriched, searchQuery);
+                notifyState(filtered.length, cachedEndpoints.length);
+            } else {
+                notifyState(0, 0);
+            }
+            emitter.fire();
+            return searchQuery;
+        },
+        clearSearch() {
+            return provider.setSearchQuery('');
+        },
         async setGroupBy(mode) {
             groupBy = mode === 'path' ? 'path' : 'controller';
             if (workspaceState?.update) await workspaceState.update(GROUP_BY_KEY, groupBy);
@@ -291,11 +355,11 @@ function createApiTreeProvider({ vscode, scanWorkspace, workspaceState, getWorks
         async getChildren(element) {
             if (element) return element.children || [];
             const endpoints = await loadEndpoints();
-            const workspaceFolders = getWorkspaceFolders().map(folder => ({
-                name: folder.name,
-                fsPath: folder.uri.fsPath,
-            }));
-            return buildApiTree(endpoints, { groupBy, workspaceFolders });
+            const workspaceFolders = currentWorkspaceFolders();
+            const enriched = endpoints.map(ep => ({ ...ep, ...resolveModuleInfo(ep.sourceFile, workspaceFolders) }));
+            const filtered = filterEndpoints(enriched, searchQuery);
+            notifyState(filtered.length, endpoints.length);
+            return buildTreeFromEnriched(filtered, { groupBy, workspaceFolders });
         },
     };
 
@@ -305,6 +369,7 @@ function createApiTreeProvider({ vscode, scanWorkspace, workspaceState, getWorks
 module.exports = {
     extractPathPrefix,
     resolveModuleInfo,
+    filterEndpoints,
     buildApiTree,
     createApiTreeProvider,
 };

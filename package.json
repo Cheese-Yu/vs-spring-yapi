@@ -47,7 +47,13 @@
     "viewsWelcome": [
       {
         "view": "springYapi.apiList",
+        "when": "!springYapi.apiListFiltered",
         "contents": "%view.apiList.welcome%"
+      },
+      {
+        "view": "springYapi.apiList",
+        "when": "springYapi.apiListFiltered",
+        "contents": "%view.apiList.emptySearch%"
       }
     ],
     "commands": [
@@ -71,6 +77,18 @@
         "command": "springYapi.publish",
         "title": "%cmd.publish.title%",
         "category": "Spring YApi"
+      },
+      {
+        "command": "springYapi.searchApiList",
+        "title": "%cmd.searchApiList.title%",
+        "category": "Spring YApi",
+        "icon": "$(search)"
+      },
+      {
+        "command": "springYapi.clearApiSearch",
+        "title": "%cmd.clearApiSearch.title%",
+        "category": "Spring YApi",
+        "icon": "$(clear-all)"
       },
       {
         "command": "springYapi.refreshApiList",
@@ -117,19 +135,29 @@
       ],
       "view/title": [
         {
-          "command": "springYapi.refreshApiList",
+          "command": "springYapi.searchApiList",
           "when": "view == springYapi.apiList",
           "group": "navigation@1"
         },
         {
+          "command": "springYapi.clearApiSearch",
+          "when": "view == springYapi.apiList && springYapi.apiListFiltered",
+          "group": "navigation@2"
+        },
+        {
+          "command": "springYapi.refreshApiList",
+          "when": "view == springYapi.apiList",
+          "group": "navigation@3"
+        },
+        {
           "command": "springYapi.toggleGroupBy",
           "when": "view == springYapi.apiList",
-          "group": "navigation@2"
+          "group": "navigation@4"
         },
         {
           "command": "springYapi.configure",
           "when": "view == springYapi.apiList",
-          "group": "navigation@3"
+          "group": "navigation@5"
         }
       ],
       "view/item/context": [
