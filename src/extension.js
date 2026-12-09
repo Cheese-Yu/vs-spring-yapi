@@ -112,7 +112,8 @@ function activate(context) {
             void vscode.commands.executeCommand('setContext', 'springYapi.apiListFiltered', Boolean(query));
         }
         if (treeView) {
-            treeView.message = query
+            // 无匹配结果时清空 message，避免遮挡 VS Code 的 viewsWelcome 空搜索引导视图。
+            treeView.message = query && matchedCount > 0
                 ? t('tree.searchSummary', { query, matched: matchedCount, total: totalCount })
                 : undefined;
         }

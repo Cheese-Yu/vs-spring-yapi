@@ -553,6 +553,16 @@ test('扩展命令 springYapi.searchApiList 支持实时输入过滤、Esc 撤�
         assert.equal(treeDataProvider.getSearchQuery(), 'orders');
         assert.equal(treeView.message, '搜索：“orders”（1/2）');
 
+        // 无匹配结果时应清空 treeView.message 以显示 viewsWelcome 空搜索引导，同时保留过滤上下文
+        await commands.get('springYapi.searchApiList')();
+        const box3 = inputBoxes[2];
+        box3.type('nonexistent');
+        box3.accept();
+        assert.equal(treeDataProvider.getSearchQuery(), 'nonexistent');
+        assert.equal(contexts.get('springYapi.apiListFiltered'), true);
+        assert.equal(treeView.message, undefined);
+        assert.deepEqual(await treeDataProvider.getChildren(), []);
+
         // 清除搜索
         await commands.get('springYapi.clearApiSearch')();
         assert.equal(treeDataProvider.getSearchQuery(), '');
