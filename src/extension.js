@@ -2,8 +2,9 @@ const vscode = require('vscode');
 const { access, mkdir, readFile, writeFile } = require('node:fs/promises');
 const { basename, dirname, join, resolve } = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { scanJava } = require('./java');
-const { selectRoutes, selectAllRoutes, makeContract } = require('./contract');
+const { scanJava, scanWorkspaceJava } = require('./java');
+const { selectRoutes, selectAllRoutes, extractWorkspaceRoutes, makeContract } = require('./contract');
+const { createApiTreeProvider } = require('./apiTree');
 const { createClient, planSave, editable, previewFields, fingerprint } = require('./yapi');
 const { PROJECT_TEMPLATE, projectConfigPath, parseProjectConfig, readRepositoryProject, secretKey } = require('./projects');
 const { setLanguage, t } = require('./i18n');
@@ -88,6 +89,100 @@ function activate(context) {
         return { routes, scan, options };
     }
 
+    /** 扫描当前工作区所有本地文件夹中的 Spring MVC Controller 并提取接口列表。 */
+    async function scanWorkspaceEndpoints() {
+        const folders = (vscode.workspace.workspaceFolders || []).filter(folder => folder.uri.scheme === 'file');
+        if (!folders.length) return [];
+        const fileLists = await Promise.all(folders.map(folder => vscode.workspace.findFiles(
+            new vscode.RelativePattern(folder.uri, '**/src/main/java/**/*.java'),
+            '**/{target,build,.git,node_modules}/**',
+        )));
+        const files = fileLists.flat().map(file => file.fsPath);
+        if (!files.length) return [];
+        const config = vscode.workspace.getConfiguration('springYapi', folders[0].uri);
+        const scan = await scanWorkspaceJava({
+            extensionPath: context.extensionPath,
+            files,
+            javaHome: config.get('javaHome'),
+        });
+        return extractWorkspaceRoutes(scan);
+    }
+
+    let apiTreeProvider;
+    if (typeof vscode.window?.createTreeView === 'function' && typeof vscode.EventEmitter === 'function') {
+        apiTreeProvider = createApiTreeProvider({
+            vscode,
+            scanWorkspace: scanWorkspaceEndpoints,
+            workspaceState: context.workspaceState,
+            getWorkspaceFolders: () => (vscode.workspace.workspaceFolders || []).filter(folder => folder.uri.scheme === 'file'),
+        });
+        const treeView = vscode.window.createTreeView('springYapi.apiList', {
+            treeDataProvider: apiTreeProvider,
+            showCollapseAll: true,
+        });
+        context.subscriptions.push(apiTreeProvider, treeView);
+
+        let refreshTimer;
+        const scheduleRefresh = () => {
+            if (refreshTimer) clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(() => {
+                refreshTimer = undefined;
+                apiTreeProvider.refresh();
+            }, 500);
+        };
+        context.subscriptions.push({
+            dispose: () => {
+                if (refreshTimer) clearTimeout(refreshTimer);
+            },
+        });
+        if (typeof vscode.workspace.createFileSystemWatcher === 'function') {
+            const watcher = vscode.workspace.createFileSystemWatcher('**/src/main/java/**/*.java');
+            context.subscriptions.push(
+                watcher,
+                watcher.onDidCreate(scheduleRefresh),
+                watcher.onDidChange(scheduleRefresh),
+                watcher.onDidDelete(scheduleRefresh),
+            );
+        }
+        if (typeof vscode.workspace.onDidChangeWorkspaceFolders === 'function') {
+            context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(scheduleRefresh));
+        }
+    }
+
+    context.subscriptions.push(vscode.commands.registerCommand('springYapi.refreshApiList', () => {
+        apiTreeProvider?.refresh();
+    }));
+
+    context.subscriptions.push(vscode.commands.registerCommand('springYapi.toggleGroupBy', async () => {
+        if (!apiTreeProvider) return;
+        const next = await apiTreeProvider.toggleGroupBy();
+        void vscode.window.showInformationMessage(
+            t(next === 'path' ? 'tree.groupByPath' : 'tree.groupByController'),
+        );
+    }));
+
+    context.subscriptions.push(vscode.commands.registerCommand('springYapi.openEndpoint', async node => {
+        if (!node?.sourceFile) return;
+        try {
+            const document = await vscode.workspace.openTextDocument(vscode.Uri.file(node.sourceFile));
+            const lineNumber = Math.max(0, ((node.kind === 'controller' ? node.ownerStart : node.start) || 1) - 1);
+            const selection = typeof vscode.Range === 'function'
+                ? new vscode.Range(lineNumber, 0, lineNumber, 0)
+                : undefined;
+            await vscode.window.showTextDocument(document, selection ? { selection } : undefined);
+        } catch (error) {
+            void vscode.window.showErrorMessage(t('ext.errorPrefix', { message: error.message }));
+        }
+    }));
+
+    context.subscriptions.push(vscode.commands.registerCommand('springYapi.copyEndpointPath', async node => {
+        if (!node?.path) return;
+        if (vscode.env?.clipboard?.writeText) {
+            await vscode.env.clipboard.writeText(node.path);
+            void vscode.window.showInformationMessage(t('tree.copiedPath', { path: node.path }));
+        }
+    }));
+
     /** 打开当前仓库的 .vscode/spring-yapi.json，不存在时自动生成默认模板。 */
     register('configure', async () => {
         const document = vscode.window.activeTextEditor?.document;
@@ -123,14 +218,21 @@ function activate(context) {
         await vscode.window.showTextDocument(configDocument);
     });
 
-    register('preview', async () => {
+    register('preview', async target => {
         preview = undefined;
-        const editor = vscode.window.activeTextEditor;
-        const document = editor?.document;
+        let document;
+        let line;
+        if (target?.kind === 'endpoint' && target.sourceFile) {
+            document = await vscode.workspace.openTextDocument(vscode.Uri.file(target.sourceFile));
+            line = target.start;
+        } else {
+            const editor = vscode.window.activeTextEditor;
+            document = editor?.document;
+            line = editor ? editor.selection.active.line + 1 : undefined;
+        }
         if (!document || document.languageId !== 'java' || document.uri.scheme !== 'file') {
             throw new Error(t('ext.placeCursorInJava'));
         }
-        const line = editor.selection.active.line + 1;
         const repository = await currentRepository(document);
         const { root } = repository;
         const project = await projectFor(repository);
@@ -138,10 +240,15 @@ function activate(context) {
         const api = await clientFor(project);
         const { routes, scan, options } = await inspect(document, root, line);
         if (!routes.length) throw new Error(t('ext.noSpringRoute'));
-        const chosen = routes.length === 1 ? { route: routes[0] } : await vscode.window.showQuickPick(
-            routes.map(route => ({ label: route.httpMethod + ' ' + route.path, route })),
-            { placeHolder: t('ext.selectRoutePlaceholder') },
-        );
+        const matchedTarget = target?.kind === 'endpoint'
+            ? routes.find(route => route.httpMethod === target.httpMethod && route.path === target.path)
+            : undefined;
+        const chosen = matchedTarget
+            ? { route: matchedTarget }
+            : (routes.length === 1 ? { route: routes[0] } : await vscode.window.showQuickPick(
+                routes.map(route => ({ label: route.httpMethod + ' ' + route.path, route })),
+                { placeHolder: t('ext.selectRoutePlaceholder') },
+            ));
         if (!chosen) return;
         const contract = makeContract(chosen.route, scan, options);
         const { method, path } = contract.result;
@@ -184,11 +291,14 @@ function activate(context) {
         }
     });
 
-    /** 预览当前 Java 文件（或资源管理器中右键选中的 Java 文件）的所有 Spring MVC 接口，并支持统一发布。 */
-    register('previewFile', async resourceUri => {
+    /** 预览当前 Java 文件（或资源管理器/API 列表中选中的 Controller 文件）的所有 Spring MVC 接口，并支持统一发布。 */
+    register('previewFile', async resource => {
         preview = undefined;
-        const document = resourceUri?.scheme === 'file'
-            ? await vscode.workspace.openTextDocument(resourceUri)
+        const fileUri = resource?.scheme === 'file'
+            ? resource
+            : (resource?.sourceFile ? vscode.Uri.file(resource.sourceFile) : undefined);
+        const document = fileUri
+            ? await vscode.workspace.openTextDocument(fileUri)
             : vscode.window.activeTextEditor?.document;
         if (!document || document.languageId !== 'java' || document.uri.scheme !== 'file') {
             throw new Error(t('ext.placeCursorInJava'));

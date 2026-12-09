@@ -49,19 +49,21 @@ public final class SpringSource {
             if (!line.isEmpty()) paths.add(line);
         }
         if (selected == null || paths.isEmpty()) throw new IllegalArgumentException("缺少 Java 源文件");
+        boolean scanAll = "*".equals(selected);
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) throw new IllegalStateException("请使用包含 javac 的 JDK");
         SpringSource scanner = new SpringSource();
         try (StandardJavaFileManager files = compiler.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
             JavacTask task = (JavacTask) compiler.getTask(null, files, error -> {
-                if (error.getSource() != null
+                if (!scanAll && error.getSource() != null
                         && Paths.get(error.getSource().toUri()).toString().equals(selected)) {
                     System.err.println(error.toString());
                 }
             }, Arrays.asList("-proc:none"), null, files.getJavaFileObjectsFromStrings(paths));
             Trees trees = Trees.instance(task);
             for (CompilationUnitTree unit : task.parse()) {
-                scanner.readUnit(trees, unit, Paths.get(unit.getSourceFile().toUri()).toString().equals(selected));
+                String unitPath = Paths.get(unit.getSourceFile().toUri()).toString();
+                scanner.readUnit(trees, unit, scanAll || unitPath.equals(selected), scanAll, unitPath);
             }
         }
         PrintWriter output = new PrintWriter(new OutputStreamWriter(System.out, StandardCharsets.UTF_8));
@@ -70,23 +72,25 @@ public final class SpringSource {
     }
 
     /** 按文件记录包和导入，以便在 JavaScript 侧解析跨模块类型。 */
-    private void readUnit(Trees trees, CompilationUnitTree unit, boolean selected) {
+    private void readUnit(Trees trees, CompilationUnitTree unit, boolean selected, boolean scanAll, String sourceFile) {
         String packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
         List<String> imports = new ArrayList<>();
-        for (ImportTree item : unit.getImports()) {
-            if (!item.isStatic()) imports.add(item.getQualifiedIdentifier().toString());
+        if (!scanAll) {
+            for (ImportTree item : unit.getImports()) {
+                if (!item.isStatic()) imports.add(item.getQualifiedIdentifier().toString());
+            }
         }
         for (Tree declaration : unit.getTypeDecls()) {
             if (declaration instanceof ClassTree) {
                 readClass(trees, unit, new TreePath(new TreePath(unit), declaration),
-                        packageName, imports, "", selected);
+                        packageName, imports, "", selected, scanAll, sourceFile);
             }
         }
     }
 
-    /** 记录类、接口和枚举的类型结构，选中文件额外记录可发现的 Controller 方法。 */
+    /** 记录类、接口和枚举的类型结构，选中文件或全量扫描模式下记录可发现的 Controller 方法。 */
     private void readClass(Trees trees, CompilationUnitTree unit, TreePath path, String packageName,
-                           List<String> imports, String enclosing, boolean selected) {
+                           List<String> imports, String enclosing, boolean selected, boolean scanAll, String sourceFile) {
         ClassTree declaration = (ClassTree) path.getLeaf();
         String name = enclosing + declaration.getSimpleName();
         String id = packageName.isEmpty() ? name : packageName + "." + name;
@@ -94,13 +98,18 @@ public final class SpringSource {
         List<Object> fields = new ArrayList<>();
         List<String> enumValues = new ArrayList<>();
         List<String> parameters = new ArrayList<>();
-        declaration.getTypeParameters().forEach(parameter -> parameters.add(parameter.getName().toString()));
+        if (!scanAll) {
+            declaration.getTypeParameters().forEach(parameter -> parameters.add(parameter.getName().toString()));
+        }
         boolean controller = annotations.containsKey("RestController") || annotations.containsKey("Controller");
+        String ownerDoc = controller && selected ? trees.getDocComment(path) : null;
+        long classStartPos = controller && selected ? trees.getSourcePositions().getStartPosition(unit, declaration) : -1;
+        long ownerStart = classStartPos >= 0 ? unit.getLineMap().getLineNumber(classStartPos) : 1;
         for (Tree member : declaration.getMembers()) {
             TreePath memberPath = new TreePath(path, member);
             if (member instanceof ClassTree) {
-                readClass(trees, unit, memberPath, packageName, imports, name + ".", selected);
-            } else if (member instanceof VariableTree) {
+                readClass(trees, unit, memberPath, packageName, imports, name + ".", selected, scanAll, sourceFile);
+            } else if (!scanAll && member instanceof VariableTree) {
                 VariableTree field = (VariableTree) member;
                 if (declaration.getKind() == Tree.Kind.ENUM && field.getInitializer() != null
                         && field.getInitializer().getKind() == Tree.Kind.NEW_CLASS
@@ -115,9 +124,10 @@ public final class SpringSource {
                     fields.add(variable(field, trees.getDocComment(memberPath)));
                 }
             } else if (selected && controller && member instanceof MethodTree) {
-                readMethod(trees, unit, memberPath, id, annotations);
+                readMethod(trees, unit, memberPath, id, annotations, ownerDoc, ownerStart, sourceFile);
             }
         }
+        if (scanAll) return;
         Map<String, Object> type = record("id", id, "name", declaration.getSimpleName().toString(), "packageName", packageName,
                 "imports", imports, "parameters", parameters, "fields", fields, "annotations", annotations,
                 "parent", declaration.getExtendsClause() == null ? "" : declaration.getExtendsClause().toString(),
@@ -125,7 +135,7 @@ public final class SpringSource {
         String wrapper = defaultResponseWrapper(declaration, annotations);
         if (wrapper != null) {
             type.put("responseWrapper", wrapper);
-            type.put("sourceFile", Paths.get(unit.getSourceFile().toUri()).toString());
+            type.put("sourceFile", sourceFile);
         }
         types.add(type);
     }
@@ -166,9 +176,9 @@ public final class SpringSource {
         return null;
     }
 
-    /** 记录方法源码范围、返回类型、注释及参数，用于鼠标位置与接口的匹配。 */
+    /** 记录方法源码范围、返回类型、注释、所属文件及参数，用于鼠标位置与接口列表匹配。 */
     private void readMethod(Trees trees, CompilationUnitTree unit, TreePath path, String owner,
-                            Map<String, Object> ownerAnnotations) {
+                            Map<String, Object> ownerAnnotations, String ownerDoc, long ownerStart, String sourceFile) {
         MethodTree method = (MethodTree) path.getLeaf();
         if (method.getReturnType() == null) return;
         long start = trees.getSourcePositions().getStartPosition(unit, method);
@@ -176,7 +186,8 @@ public final class SpringSource {
         if (start < 0 || end <= start) return;
         List<Object> parameters = new ArrayList<>();
         method.getParameters().forEach(parameter -> parameters.add(variable(parameter, null)));
-        methods.add(record("owner", owner, "name", method.getName().toString(), "doc", trees.getDocComment(path),
+        methods.add(record("owner", owner, "ownerDoc", ownerDoc, "ownerStart", ownerStart, "sourceFile", sourceFile,
+                "name", method.getName().toString(), "doc", trees.getDocComment(path),
                 "start", unit.getLineMap().getLineNumber(start), "end", unit.getLineMap().getLineNumber(end - 1),
                 "returnType", method.getReturnType().toString(), "parameters", parameters,
                 "annotations", annotations(method.getModifiers()), "ownerAnnotations", ownerAnnotations));

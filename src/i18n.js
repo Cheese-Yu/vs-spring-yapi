@@ -241,6 +241,23 @@ const MESSAGES = {
         en: 'Please select a YApi category.',
         zh: '请选择 YApi 接口分组。',
     },
+    // API 列表视图
+    'tree.openEndpoint': {
+        en: 'Open Endpoint Source',
+        zh: '打开接口源码',
+    },
+    'tree.copiedPath': {
+        en: 'Copied path: {path}',
+        zh: '已复制路径：{path}',
+    },
+    'tree.groupByController': {
+        en: 'API list grouped by Controller.',
+        zh: 'API 列表已切换为按 Controller 分组。',
+    },
+    'tree.groupByPath': {
+        en: 'API list grouped by path prefix.',
+        zh: 'API 列表已切换为按路径前缀分组。',
+    },
     'common.listSeparator': {
         en: '; ',
         zh: '；',
