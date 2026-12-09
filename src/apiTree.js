@@ -269,7 +269,11 @@ function createApiTreeProvider({ vscode, scanWorkspace, workspaceState, getWorks
                 ].filter(Boolean).join('\n');
                 return item;
             }
-            const item = new vscode.TreeItem(`${element.httpMethod} ${element.path}`, vscode.TreeItemCollapsibleState.None);
+            const item = new vscode.TreeItem(
+                // Native tree search matches labels, not TreeItem.description.
+                [element.httpMethod, element.path, element.title].filter(Boolean).join(' '),
+                vscode.TreeItemCollapsibleState.None,
+            );
             item.id = element.id;
             item.description = element.title;
             item.contextValue = 'endpoint';
