@@ -2,35 +2,69 @@
   "name": "vs-spring-yapi",
   "displayName": "Spring YApi",
   "description": "%ext.description%",
-  "version": "0.3.3",
+  "version": "0.3.5",
   "private": true,
   "publisher": "cheese-yu",
   "repository": {
     "type": "git",
     "url": "https://github.com/Cheese-Yu/vs-spring-yapi.git"
   },
-  "engines": { "vscode": "^1.90.0" },
-  "categories": ["Other"],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
   "main": "./src/extension.js",
-  "extensionKind": ["workspace"],
+  "extensionKind": [
+    "workspace"
+  ],
   "capabilities": {
-    "untrustedWorkspaces": { "supported": false },
+    "untrustedWorkspaces": {
+      "supported": false
+    },
     "virtualWorkspaces": false
   },
   "contributes": {
     "commands": [
-      { "command": "springYapi.configure", "title": "%cmd.configure.title%", "category": "Spring YApi" },
-      { "command": "springYapi.preview", "title": "%cmd.preview.title%", "shortTitle": "%cmd.preview.shortTitle%", "category": "Spring YApi" },
-      { "command": "springYapi.previewFile", "title": "%cmd.previewFile.title%", "shortTitle": "%cmd.previewFile.shortTitle%", "category": "Spring YApi" },
-      { "command": "springYapi.publish", "title": "%cmd.publish.title%", "category": "Spring YApi" }
+      {
+        "command": "springYapi.configure",
+        "title": "%cmd.configure.title%",
+        "category": "Spring YApi"
+      },
+      {
+        "command": "springYapi.preview",
+        "title": "%cmd.preview.title%"
+      },
+      {
+        "command": "springYapi.previewFile",
+        "title": "%cmd.previewFile.title%"
+      },
+      {
+        "command": "springYapi.publish",
+        "title": "%cmd.publish.title%",
+        "category": "Spring YApi"
+      }
     ],
     "menus": {
       "editor/context": [
-        { "command": "springYapi.preview", "when": "editorLangId == java && resourceScheme == file", "group": "navigation@90" },
-        { "command": "springYapi.previewFile", "when": "editorLangId == java && resourceScheme == file", "group": "navigation@91" }
+        {
+          "command": "springYapi.preview",
+          "when": "editorLangId == java && resourceScheme == file",
+          "group": "navigation@90"
+        },
+        {
+          "command": "springYapi.previewFile",
+          "when": "editorLangId == java && resourceScheme == file",
+          "group": "navigation@91"
+        }
       ],
       "explorer/context": [
-        { "command": "springYapi.previewFile", "when": "resourceScheme == file && resourceExtname == .java", "group": "navigation@91" }
+        {
+          "command": "springYapi.previewFile",
+          "when": "resourceScheme == file && resourceExtname == .java",
+          "group": "navigation@91"
+        }
       ]
     },
     "jsonValidation": [
@@ -50,7 +84,9 @@
         },
         "springYapi.sourceRoots": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "scope": "resource",
           "default": [],
           "description": "%config.sourceRoots.description%"
@@ -63,14 +99,18 @@
         },
         "springYapi.ignoreRequestFields": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "scope": "resource",
           "default": [],
           "description": "%config.ignoreRequestFields.description%"
         },
         "springYapi.ignoreResponseFields": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "scope": "resource",
           "default": [],
           "description": "%config.ignoreResponseFields.description%"
@@ -78,7 +118,10 @@
         "springYapi.fieldNaming": {
           "type": "string",
           "scope": "resource",
-          "enum": ["java", "snake_case"],
+          "enum": [
+            "java",
+            "snake_case"
+          ],
           "default": "java",
           "description": "%config.fieldNaming.description%"
         }
@@ -95,5 +138,7 @@
     "@vscode/vsce": "2.26.1",
     "cheerio": "1.0.0-rc.12"
   },
-  "overrides": { "cheerio": "1.0.0-rc.12" }
+  "overrides": {
+    "cheerio": "1.0.0-rc.12"
+  }
 }

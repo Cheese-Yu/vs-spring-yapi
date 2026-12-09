@@ -1,10 +1,8 @@
 {
   "ext.description": "Preview and sync YApi API documentation from Spring MVC source code.",
   "cmd.configure.title": "Open Project Settings",
-  "cmd.preview.title": "Preview Current Method",
-  "cmd.preview.shortTitle": "YApi: Preview Current Method",
-  "cmd.previewFile.title": "Preview Current File",
-  "cmd.previewFile.shortTitle": "YApi: Preview Current File",
+  "cmd.preview.title": "YApi: Preview Current Method",
+  "cmd.previewFile.title": "YApi: Preview Current File",
   "cmd.publish.title": "Publish Current Preview",
   "config.javaHome.description": "Path to JDK 8 or newer used for Java source parsing. Defaults to JAVA_HOME or PATH.",
   "config.sourceRoots.description": "Additional Java source root directories. Relative paths are resolved from the current Git repository root.",

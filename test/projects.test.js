@@ -390,10 +390,14 @@ test('从左侧文件树右键 .java 文件可直接预览整文件，且所有�
     assert.ok(pkg.contributes.menus['explorer/context'].some(item => (
         item.command === 'springYapi.previewFile' && item.when.includes('resourceExtname == .java')
     )));
-    assert.ok(en['cmd.preview.shortTitle'].startsWith('YApi: '));
-    assert.ok(en['cmd.previewFile.shortTitle'].startsWith('YApi: '));
-    assert.ok(zh['cmd.preview.shortTitle'].startsWith('YApi: '));
-    assert.ok(zh['cmd.previewFile.shortTitle'].startsWith('YApi: '));
+    const previewCmd = pkg.contributes.commands.find(item => item.command === 'springYapi.preview');
+    const previewFileCmd = pkg.contributes.commands.find(item => item.command === 'springYapi.previewFile');
+    assert.equal(previewCmd.category, undefined);
+    assert.equal(previewFileCmd.category, undefined);
+    assert.ok(en['cmd.preview.title'].startsWith('YApi: '));
+    assert.ok(en['cmd.previewFile.title'].startsWith('YApi: '));
+    assert.ok(zh['cmd.preview.title'].startsWith('YApi: '));
+    assert.ok(zh['cmd.previewFile.title'].startsWith('YApi: '));
 
     // 无激活编辑器时，通过 Explorer 传入的目标文件 Uri 也能正常预览。
     const harness = createEditorHarness('zh-cn');

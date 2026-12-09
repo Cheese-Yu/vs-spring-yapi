@@ -1,10 +1,8 @@
 {
   "ext.description": "从 Spring MVC 源码预览并同步 YApi 接口文档。",
   "cmd.configure.title": "打开项目设置",
-  "cmd.preview.title": "预览当前方法",
-  "cmd.preview.shortTitle": "YApi: 预览当前方法",
-  "cmd.previewFile.title": "预览当前文件所有接口",
-  "cmd.previewFile.shortTitle": "YApi: 预览当前文件所有接口",
+  "cmd.preview.title": "YApi: 预览当前方法",
+  "cmd.previewFile.title": "YApi: 预览当前文件所有接口",
   "cmd.publish.title": "发布当前预览",
   "config.javaHome.description": "用于源码解析的 JDK 8 或更新版本路径。缺省时使用 JAVA_HOME 或 PATH。",
   "config.sourceRoots.description": "额外 Java 源码根目录。相对路径从当前 Git 仓库根目录解析。",
