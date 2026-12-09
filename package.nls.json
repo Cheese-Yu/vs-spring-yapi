@@ -11,7 +11,6 @@
   "view.container.title": "Spring YApi",
   "view.apiList.name": "API Endpoints",
   "view.apiList.welcome": "No Spring MVC endpoints found in the current workspace.\nMake sure a local Java project with @RestController or @Controller classes is open.\n[Refresh](command:springYapi.refreshApiList)",
-  "config.javaHome.description": "Path to JDK 8 or newer used for Java source parsing. Defaults to JAVA_HOME or PATH.",
   "config.sourceRoots.description": "Additional Java source root directories. Relative paths are resolved from the current Git repository root.",
   "config.responseWrapper.description": "Fully qualified class name of the response wrapper. Leave empty to auto-detect a default ResponseBodyAdvice in source.",
   "config.ignoreRequestFields.description": "String array of field names to exclude from request body and query parameter docs (exact, case-sensitive), e.g. [\"app_id\", \"requestId\"]. Supports Java field names or serialized names.",

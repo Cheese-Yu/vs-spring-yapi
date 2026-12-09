@@ -1,90 +1,64 @@
-const { execFile } = require('node:child_process');
-const { existsSync } = require('node:fs');
 const { readFile } = require('node:fs/promises');
-const { delimiter, dirname, join } = require('node:path');
-const { promisify } = require('node:util');
-const { t } = require('./i18n');
+const { getJavaParser, parseJavaUnit } = require('./javaParser');
 
-const exec = promisify(execFile);
 const CONTROLLER_PATTERN = /@(?:[\w.]+\.)?(?:Rest)?Controller\b/;
+const READ_BATCH_SIZE = 32;
 
-/** 查找当前 JDK，兼容 Java 8 的 tools.jar 和较新版本的 jdk.compiler 模块。 */
-async function findJdk(configuredHome) {
-    const home = configuredHome || process.env.JAVA_HOME;
-    const requestedJava = home ? join(home, 'bin', 'java') : 'java';
-    const { stderr } = await exec(requestedJava, ['-XshowSettings:properties', '-version']);
-    const runtime = /^\s*java\.home\s*=\s*(.+)$/m.exec(stderr)?.[1].trim();
-    if (!runtime) throw new Error(t('java.noJdkHome'));
-    const root = [runtime, dirname(runtime)].find(candidate => existsSync(join(candidate, 'bin', 'javac')));
-    if (!root) throw new Error(t('java.needJavac'));
-    return {
-        java: join(root, 'bin', 'java'),
-        javac: join(root, 'bin', 'javac'),
-        toolsJar: join(root, 'lib', 'tools.jar'),
-    };
-}
+/** 分批并发读取 Java 源文件并调用 web-tree-sitter 解析语法树。 */
+async function scanFiles({ extensionPath, selected, files, filterController }) {
+    const uniqueFiles = [...new Set(files)];
+    if (!uniqueFiles.length) return { types: [], methods: [] };
 
-/** 调用已编译的 SpringSource 解析器，将文件清单通过标准输入传入。 */
-async function runSpringSource({ extensionPath, selected, files, javaHome }) {
-    const jdk = await findJdk(javaHome);
-    const compiled = join(extensionPath, 'out', 'java');
-    const classpath = [compiled, jdk.toolsJar].filter(existsSync).join(delimiter);
-    const input = [selected, ...files].join('\n') + '\n';
-    return new Promise((resolve, reject) => {
-        const child = execFile(jdk.java, ['-Xmx512m', '-cp', classpath, 'SpringSource'], {
-            maxBuffer: 32 * 1024 * 1024,
-            timeout: 30000,
-            encoding: 'utf8',
-        }, (error, stdout, stderr) => {
-            if (stderr.trim()) return reject(new Error(t('java.parseFailed', { detail: stderr.trim().split('\n')[0] })));
-            if (error) return reject(error);
+    const scanAll = selected === '*';
+    const parser = await getJavaParser(extensionPath);
+    const types = [];
+    const methods = [];
+
+    for (let i = 0; i < uniqueFiles.length; i += READ_BATCH_SIZE) {
+        const batch = uniqueFiles.slice(i, i + READ_BATCH_SIZE);
+        const contents = await Promise.all(batch.map(async filePath => {
             try {
-                resolve(JSON.parse(stdout));
-            } catch (parseError) {
-                reject(parseError);
+                const content = await readFile(filePath, 'utf8');
+                if (filterController && !CONTROLLER_PATTERN.test(content)) return undefined;
+                return { filePath, content };
+            } catch (error) {
+                if (!scanAll && filePath === selected) throw error;
+                return undefined;
             }
-        });
-        child.stdin.on('error', () => { /* 子进程退出的原因由 execFile 回调报告。 */ });
-        child.stdin.end(input, 'utf8');
-    });
+        }));
+        for (const item of contents) {
+            if (!item) continue;
+            parseJavaUnit(parser, item.content, {
+                sourceFile: item.filePath,
+                selected: scanAll || item.filePath === selected,
+                scanAll,
+                types,
+                methods,
+            });
+        }
+    }
+
+    return { types, methods };
 }
 
-/** 将文件清单传给解析器，避免工作区较大时超过系统的命令行长度限制。 */
-async function scanJava({ extensionPath, source, files, javaHome }) {
-    return runSpringSource({
+/** 扫描当前目标 Controller 及工作区关联源码，提取类型结构与路由方法。 */
+async function scanJava({ extensionPath, source, files }) {
+    return scanFiles({
         extensionPath,
         selected: source,
-        files: [...new Set([source, ...files])],
-        javaHome,
+        files: [source, ...files],
+        filterController: false,
     });
 }
 
 /** 预筛包含 @Controller / @RestController 的源码文件后批量解析工作区全部接口。 */
-async function scanWorkspaceJava({ extensionPath, files, javaHome }) {
-    const uniqueFiles = [...new Set(files)];
-    const candidates = [];
-    const batchSize = 32;
-    for (let i = 0; i < uniqueFiles.length; i += batchSize) {
-        const batch = uniqueFiles.slice(i, i + batchSize);
-        const matches = await Promise.all(batch.map(async filePath => {
-            try {
-                const content = await readFile(filePath, 'utf8');
-                return CONTROLLER_PATTERN.test(content) ? filePath : undefined;
-            } catch {
-                return undefined;
-            }
-        }));
-        for (const match of matches) {
-            if (match) candidates.push(match);
-        }
-    }
-    if (!candidates.length) return { types: [], methods: [] };
-    return runSpringSource({
+async function scanWorkspaceJava({ extensionPath, files }) {
+    return scanFiles({
         extensionPath,
         selected: '*',
-        files: candidates,
-        javaHome,
+        files,
+        filterController: true,
     });
 }
 
-module.exports = { findJdk, scanJava, scanWorkspaceJava };
+module.exports = { scanJava, scanWorkspaceJava };

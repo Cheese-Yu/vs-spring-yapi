@@ -76,7 +76,6 @@ function activate(context) {
             extensionPath: context.extensionPath,
             source: document.uri.fsPath,
             files: files.map(file => file.fsPath),
-            javaHome: config.get('javaHome'),
         });
         const options = {
             responseWrapper: config.get('responseWrapper'),
@@ -99,11 +98,9 @@ function activate(context) {
         )));
         const files = fileLists.flat().map(file => file.fsPath);
         if (!files.length) return [];
-        const config = vscode.workspace.getConfiguration('springYapi', folders[0].uri);
         const scan = await scanWorkspaceJava({
             extensionPath: context.extensionPath,
             files,
-            javaHome: config.get('javaHome'),
         });
         return extractWorkspaceRoutes(scan);
     }

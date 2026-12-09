@@ -145,14 +145,6 @@ const MESSAGES = {
     },
 
     // Java 解析器
-    'java.noJdkHome': {
-        en: 'Unable to determine JDK directory.',
-        zh: '无法确定 JDK 目录',
-    },
-    'java.needJavac': {
-        en: 'Please configure a JDK 8 or newer that includes javac.',
-        zh: '请配置包含 javac 的 JDK 8 或更高版本',
-    },
     'java.parseFailed': {
         en: 'Java parsing failed: {detail}',
         zh: 'Java 解析失败：{detail}',

@@ -1,6 +1,6 @@
 .gitignore
 .github/**
-java/**
+vendor/**
 scripts/**
 test/**
 node_modules/**
