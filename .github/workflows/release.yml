@@ -1,0 +1,122 @@
+name: Release VSIX
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      overwrite_existing:
+        description: "如果当前版本的 Release 已存在，是否覆盖上传 VSIX"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Java (JDK 21)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Read package metadata
+        id: meta
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          VSIX="${NAME}-${VERSION}.vsix"
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "vsix=${VSIX}" >> "$GITHUB_OUTPUT"
+
+      - name: Check existing release
+        if: github.event_name != 'pull_request'
+        id: check_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${{ steps.meta.outputs.tag }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Package VSIX
+        run: npm run package
+
+      - name: Verify VSIX artifact
+        run: |
+          VSIX="${{ steps.meta.outputs.vsix }}"
+          if [ ! -f "$VSIX" ]; then
+            echo "Expected VSIX file not found: $VSIX"
+            ls -la
+            exit 1
+          fi
+          ls -lh "$VSIX"
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VSIX="${{ steps.meta.outputs.vsix }}"
+          EXISTS="${{ steps.check_release.outputs.exists }}"
+          OVERWRITE="${{ inputs.overwrite_existing || 'false' }}"
+
+          if [ "$EXISTS" = "true" ]; then
+            if [ "$OVERWRITE" = "true" ]; then
+              echo "Release ${TAG} already exists. Overwriting asset ${VSIX}..."
+              gh release upload "$TAG" "$VSIX" --clobber
+              echo "### VSIX Release Updated" >> "$GITHUB_STEP_SUMMARY"
+              echo "- Tag: \`${TAG}\`" >> "$GITHUB_STEP_SUMMARY"
+              echo "- Asset: \`${VSIX}\` (overwritten)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::notice::Release ${TAG} already exists. Skipping release creation. Bump version in package.json to publish a new release."
+              echo "### Release Skipped" >> "$GITHUB_STEP_SUMMARY"
+              echo "- Tag \`${TAG}\` already exists." >> "$GITHUB_STEP_SUMMARY"
+              echo "- Bump \`version\` in \`package.json\` to publish a new GitHub Release, or trigger this workflow manually with \`overwrite_existing=true\`." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "Creating release ${TAG} and uploading ${VSIX}..."
+            gh release create "$TAG" "$VSIX" \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --generate-notes
+            echo "### VSIX Release Published" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Tag: \`${TAG}\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Asset: \`${VSIX}\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
