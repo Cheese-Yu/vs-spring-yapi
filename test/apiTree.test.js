@@ -214,7 +214,10 @@ test('TreeDataProvider 支持懒加载、切换分组持久化与手动刷新', 
     const children = await provider.getChildren(roots[0]);
     const endpointItem = provider.getTreeItem(children[0]);
     assert.equal(endpointItem.contextValue, 'endpoint');
-    assert.equal(endpointItem.label, 'GET /api/orders/{id}');
+    assert.equal(endpointItem.label, 'GET /api/orders/{id} 查询订单详情');
+    assert.equal(endpointItem.description, undefined);
+    assert.equal(endpointItem.command.arguments[0].path, '/api/orders/{id}');
+    assert.equal(provider.getTreeItem({ ...children[0], title: undefined }).label, 'GET /api/orders/{id}');
     assert.equal(endpointItem.command.command, 'springYapi.openEndpoint');
     assert.equal(endpointItem.iconPath.color.id, 'charts.green');
 
