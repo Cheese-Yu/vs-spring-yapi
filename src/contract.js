@@ -217,6 +217,49 @@ function selectAllRoutes(scan) {
     return [...new Map(all.map(item => [item.httpMethod + ' ' + item.path, item])).values()];
 }
 
+/** 提取工作区全部可静态解析的 Spring MVC 路由，单条动态/异常路由容错跳过。 */
+function extractWorkspaceRoutes(scan) {
+    const dedup = new Map();
+    for (const method of scan.methods || []) {
+        let routes;
+        try {
+            routes = routesForMethod(method);
+        } catch {
+            continue;
+        }
+        let ownerBasePath = '';
+        try {
+            const bases = routePaths(method.ownerAnnotations?.RequestMapping).filter(Boolean);
+            if (bases.length === 1) ownerBasePath = routePath(bases[0], '');
+        } catch {
+            ownerBasePath = '';
+        }
+        const ownerName = shortName(method.owner || '');
+        const ownerDoc = description(method.ownerDoc);
+        const ownerStart = method.ownerStart || 1;
+        const sourceFile = method.sourceFile || '';
+        for (const route of routes) {
+            const key = sourceFile + '::' + route.httpMethod + ' ' + route.path;
+            if (dedup.has(key)) continue;
+            dedup.set(key, {
+                httpMethod: route.httpMethod,
+                path: route.path,
+                title: description(route.doc) || route.name,
+                methodName: route.name,
+                owner: route.owner,
+                ownerName,
+                ownerDoc,
+                ownerBasePath,
+                ownerStart,
+                sourceFile,
+                start: route.start,
+                end: route.end,
+            });
+        }
+    }
+    return [...dedup.values()];
+}
+
 /** 将 Spring 参数及其默认值转换为 YApi 的路径、查询或请求头条目。 */
 function parameter(bindingName, binding, javaParameter, method) {
     const wireName = binding.name || binding.value || javaParameter.name;
@@ -302,4 +345,4 @@ function makeContract(route, scan, settings = {}) {
     };
 }
 
-module.exports = { selectRoutes, selectAllRoutes, makeContract };
+module.exports = { selectRoutes, selectAllRoutes, extractWorkspaceRoutes, makeContract };
