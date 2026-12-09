@@ -83,3 +83,7 @@ npm run package
 ```
 
 Install the generated `.vsix` via **Extensions: Install from VSIX...** in VS Code or Cursor.
+
+## License
+
+This project is licensed under the [MIT License](./LICENSE).
