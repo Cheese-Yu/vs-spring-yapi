@@ -2,13 +2,13 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Preview API drafts from Spring MVC Controllers, diff against existing YApi documentation, and publish selected endpoints directly from Cursor or VS Code. Source parsing uses the JDK Java syntax tree—no need to start your backend service.
+Preview API drafts from Spring MVC Controllers, diff against existing YApi documentation, and publish selected endpoints directly from Cursor or VS Code. Source parsing runs in-process via WebAssembly (`web-tree-sitter` + `tree-sitter-java`)—no local JDK or running backend service required.
 
 The extension UI, commands, settings, and runtime prompts automatically follow your VS Code / Cursor Display Language (English and Simplified Chinese).
 
 ## Usage
 
-1. Install the VSIX, open your Java project directory, and make sure JDK 8 or newer is available locally.
+1. Install the VSIX and open your Java project directory.
 2. Run **Spring YApi: Open Project Settings** from the Command Palette. It creates and opens `.vscode/spring-yapi.json` in the current repository so you can fill in `baseUrl`, `projectId`, and `token`.
 3. Browse and preview endpoints in either way:
    - **Activity Bar API List**: Click the **Spring YApi** icon in the Activity Bar to view all parsed Spring MVC endpoints across the workspace.
@@ -43,7 +43,6 @@ Both single-folder workspaces and multi-root workspaces are supported—the exte
 
 | Setting | Description |
 | --- | --- |
-| `springYapi.javaHome` | Path to JDK 8 or newer for Java parsing. Defaults to `JAVA_HOME` or `PATH`. |
 | `springYapi.sourceRoots` | Additional Java source root directories when DTOs live in sibling repos, e.g. `["../shared-backend"]`. Relative paths resolve from the current Git repo root. |
 | `springYapi.responseWrapper` | Fully qualified class name of the response wrapper. Leave empty to auto-detect a global `ResponseBodyAdvice` in source. |
 | `springYapi.fieldNaming` | Defaults to `java` field names. Set to `snake_case` if your global Jackson naming strategy uses snake case. |
@@ -75,7 +74,7 @@ Supports common Spring MVC routes, path variables, query parameters, request hea
 
 ## Local Development
 
-Requires Node.js 18+ and a JDK.
+Requires Node.js 18+.
 
 ```sh
 npm ci

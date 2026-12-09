@@ -2,13 +2,13 @@
 
 [English](./README.md) | 简体中文
 
-在 Cursor 或 VS Code 中，从 Spring MVC Controller 生成接口草稿、对比已有 YApi 文档，然后发布选中的接口。解析过程使用 JDK 的 Java 语法树，业务服务无需启动。
+在 Cursor 或 VS Code 中，从 Spring MVC Controller 生成接口草稿、对比已有 YApi 文档，然后发布选中的接口。解析过程内置于扩展进程内，使用 WebAssembly（`web-tree-sitter` + `tree-sitter-java`）解析 Java 语法树，无需本机 JDK 或启动业务服务。
 
 插件的命令面板、设置项说明和运行时提示会自动跟随编辑器的显示语言（支持中文与英文）。
 
 ## 使用
 
-1. 安装 VSIX，打开 Java 项目目录并确保本机有 JDK 8 或更新版本。
+1. 安装 VSIX 并打开 Java 项目目录。
 2. 从命令面板运行 **Spring YApi: 打开项目设置**，自动创建并打开当前仓库下的 `.vscode/spring-yapi.json`，填写项目地址、项目 ID 和 Token。
 3. 通过侧边栏或右键菜单浏览并预览接口：
    - **左侧活动栏 API 列表**：点击左侧活动栏的 **Spring YApi** 图标，即可查看当前工作区所有解析到的 Spring MVC 接口。
@@ -43,7 +43,6 @@
 
 | 设置 | 用途 |
 | --- | --- |
-| `springYapi.javaHome` | 指定解析器使用的 JDK。默认从 `JAVA_HOME` 或 `PATH` 查找。 |
 | `springYapi.sourceRoots` | 当 DTO 定义在其他源码仓库时添加对应根目录，例如 `["../shared-backend"]`。相对路径从当前 Git 仓库根目录解析。 |
 | `springYapi.responseWrapper` | 手动指定响应包装类全名。留空时尝试识别默认启用的全局 `ResponseBodyAdvice`。 |
 | `springYapi.fieldNaming` | 默认使用 Java 字段名。全局 Jackson 命名策略为下划线时设为 `snake_case`。 |
@@ -75,7 +74,7 @@
 
 ## 本地开发
 
-需要 Node.js 18 或更新版本和 JDK。
+需要 Node.js 18 或更新版本。
 
 ```sh
 npm ci

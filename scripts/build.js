@@ -1,24 +1,24 @@
-const { existsSync, mkdirSync } = require('node:fs');
+const { copyFileSync, mkdirSync } = require('node:fs');
 const { join } = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { findJdk } = require('../src/java');
 
-/** 编译可在 JDK 8 及更新版本运行的 Java 源码分析器。 */
-async function build() {
+/** 复制 web-tree-sitter 运行时与官方 tree-sitter-java WASM 到 out/parser，支持无 node_modules 打包。 */
+function build() {
     const root = join(__dirname, '..');
-    const output = join(root, 'out', 'java');
+    const output = join(root, 'out', 'parser');
     mkdirSync(output, { recursive: true });
-    const { javac, toolsJar } = await findJdk();
-    const classpath = existsSync(toolsJar) ? ['-classpath', toolsJar] : [];
-    const result = spawnSync(javac, [
-        '-source', '8', '-target', '8', '-encoding', 'UTF-8', ...classpath, '-d', output,
-        join(root, 'java', 'SpringSource.java'),
-    ], { stdio: 'inherit' });
-    if (result.error) throw result.error;
-    if (result.status !== 0) process.exitCode = result.status ?? 1;
+    const assets = [
+        [require.resolve('web-tree-sitter'), join(output, 'tree-sitter.cjs')],
+        [require.resolve('web-tree-sitter/tree-sitter.wasm'), join(output, 'tree-sitter.wasm')],
+        [join(root, 'vendor', 'tree-sitter-java.wasm'), join(output, 'tree-sitter-java.wasm')],
+    ];
+    for (const [from, to] of assets) {
+        copyFileSync(from, to);
+    }
 }
 
-build().catch(error => {
+try {
+    build();
+} catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-});
+}
