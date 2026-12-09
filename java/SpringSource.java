@@ -6,9 +6,13 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.NewArrayTree;
+import com.sun.source.tree.ReturnTree;
+import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.JavacTask;
@@ -114,10 +118,52 @@ public final class SpringSource {
                 readMethod(trees, unit, memberPath, id, annotations);
             }
         }
-        types.add(record("id", id, "name", declaration.getSimpleName().toString(), "packageName", packageName,
+        Map<String, Object> type = record("id", id, "name", declaration.getSimpleName().toString(), "packageName", packageName,
                 "imports", imports, "parameters", parameters, "fields", fields, "annotations", annotations,
                 "parent", declaration.getExtendsClause() == null ? "" : declaration.getExtendsClause().toString(),
-                "enumValues", enumValues, "isEnum", declaration.getKind() == Tree.Kind.ENUM));
+                "enumValues", enumValues, "isEnum", declaration.getKind() == Tree.Kind.ENUM);
+        String wrapper = defaultResponseWrapper(declaration, annotations);
+        if (wrapper != null) {
+            type.put("responseWrapper", wrapper);
+            type.put("sourceFile", Paths.get(unit.getSourceFile().toUri()).toString());
+        }
+        types.add(type);
+    }
+
+    /** 识别默认启用的全局 ResponseBodyAdvice 以及直接包装响应体的工厂调用。 */
+    private static String defaultResponseWrapper(ClassTree declaration, Map<String, Object> annotations) {
+        Object advice = annotations.containsKey("RestControllerAdvice") ? annotations.get("RestControllerAdvice")
+                : annotations.get("ControllerAdvice");
+        if (!(advice instanceof Map) || !((Map<?, ?>) advice).isEmpty()) return null;
+        if (declaration.getImplementsClause().stream().noneMatch(type ->
+                type.toString().matches("(?:[\\w.]+\\.)?ResponseBodyAdvice(?:<.*>)?"))) return null;
+        boolean enabled = false;
+        MethodTree writer = null;
+        for (Tree member : declaration.getMembers()) {
+            if (member instanceof VariableTree) {
+                VariableTree field = (VariableTree) member;
+                if (field.getName().contentEquals("defaultWrapper") && field.getInitializer() instanceof LiteralTree) {
+                    enabled = Boolean.TRUE.equals(((LiteralTree) field.getInitializer()).getValue());
+                }
+            } else if (member instanceof MethodTree) {
+                MethodTree method = (MethodTree) member;
+                if (method.getName().contentEquals("beforeBodyWrite")) writer = method;
+            }
+        }
+        if (!enabled || writer == null || writer.getBody() == null || writer.getParameters().isEmpty()) return null;
+        String body = writer.getParameters().get(0).getName().toString();
+        for (StatementTree statement : writer.getBody().getStatements()) {
+            if (!(statement instanceof ReturnTree)) continue;
+            ExpressionTree returned = ((ReturnTree) statement).getExpression();
+            if (!(returned instanceof MethodInvocationTree)) return null;
+            MethodInvocationTree call = (MethodInvocationTree) returned;
+            if (!(call.getMethodSelect() instanceof MemberSelectTree) || call.getArguments().isEmpty()) return null;
+            MemberSelectTree factory = (MemberSelectTree) call.getMethodSelect();
+            if (factory.getIdentifier().contentEquals("ok") && call.getArguments().get(0).toString().equals(body)) {
+                return factory.getExpression().toString();
+            }
+        }
+        return null;
     }
 
     /** 记录方法源码范围、返回类型、注释及参数，用于鼠标位置与接口的匹配。 */

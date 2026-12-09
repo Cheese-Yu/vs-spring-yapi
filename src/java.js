@@ -2,6 +2,7 @@ const { execFile } = require('node:child_process');
 const { existsSync } = require('node:fs');
 const { delimiter, dirname, join } = require('node:path');
 const { promisify } = require('node:util');
+const { t } = require('./i18n');
 
 const exec = promisify(execFile);
 
@@ -11,9 +12,9 @@ async function findJdk(configuredHome) {
     const requestedJava = home ? join(home, 'bin', 'java') : 'java';
     const { stderr } = await exec(requestedJava, ['-XshowSettings:properties', '-version']);
     const runtime = /^\s*java\.home\s*=\s*(.+)$/m.exec(stderr)?.[1].trim();
-    if (!runtime) throw new Error('无法确定 JDK 目录');
+    if (!runtime) throw new Error(t('java.noJdkHome'));
     const root = [runtime, dirname(runtime)].find(candidate => existsSync(join(candidate, 'bin', 'javac')));
-    if (!root) throw new Error('请配置包含 javac 的 JDK 8 或更高版本');
+    if (!root) throw new Error(t('java.needJavac'));
     return {
         java: join(root, 'bin', 'java'),
         javac: join(root, 'bin', 'javac'),
@@ -33,7 +34,7 @@ async function scanJava({ extensionPath, source, files, javaHome }) {
             timeout: 30000,
             encoding: 'utf8',
         }, (error, stdout, stderr) => {
-            if (stderr.trim()) return reject(new Error('Java 解析失败：' + stderr.trim().split('\n')[0]));
+            if (stderr.trim()) return reject(new Error(t('java.parseFailed', { detail: stderr.trim().split('\n')[0] })));
             if (error) return reject(error);
             try {
                 resolve(JSON.parse(stdout));

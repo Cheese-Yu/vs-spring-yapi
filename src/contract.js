@@ -1,3 +1,7 @@
+const { isAbsolute, relative, sep } = require('node:path');
+
+const { t } = require('./i18n');
+
 const mappings = {
     GetMapping: 'GET', PostMapping: 'POST', PutMapping: 'PUT', DeleteMapping: 'DELETE',
     PatchMapping: 'PATCH', RequestMapping: undefined,
@@ -74,6 +78,37 @@ function description(doc, parameter) {
     return (doc || '').trim().split(/\r?\n/, 1)[0].replace(/<[^>]+>/g, '').trim();
 }
 
+/** 按仓库范围识别唯一可解析的泛型包装类，避免其他源码根目录影响当前服务。 */
+function detectResponseWrapper(types, root) {
+    const wrappers = new Set();
+    for (const adviser of types.values()) {
+        if (!adviser.responseWrapper) continue;
+        if (root) {
+            const path = relative(root, adviser.sourceFile);
+            if (isAbsolute(path) || path === '..' || path.startsWith('..' + sep)) continue;
+        }
+        const wrapper = resolveType(parseType(adviser.responseWrapper, adviser.id), types);
+        if (wrapper?.parameters.length === 1 && wrapper.fields.some(field => field.type === wrapper.parameters[0])) {
+            wrappers.add(wrapper.id);
+        }
+    }
+    return wrappers.size === 1 ? [...wrappers][0] : undefined;
+}
+
+/** 从设置读取字段列表，拒绝无法解释的配置值。 */
+function ignoredNames(value, key) {
+    if (value === undefined) return new Set();
+    if (!Array.isArray(value) || value.some(name => typeof name !== 'string')) {
+        throw new Error(t('contract.mustBeStringArray', { key }));
+    }
+    return new Set(value.map(name => name.trim()).filter(Boolean));
+}
+
+/** 同时接受源码字段名和序列化后的字段名。 */
+function isIgnored(names, field, wireName) {
+    return names.has(field.name) || names.has(wireName);
+}
+
 /** 使用 Jackson 的字段命名设置，允许字段级 @JsonProperty 指定外部名称。 */
 function fieldName(field, owner, naming) {
     const explicit = field.annotations.JsonProperty?.value;
@@ -97,7 +132,9 @@ function makeSchema(type, state, ancestors = new Set()) {
     const declaration = resolveType(type, state.types);
     if (!declaration && Object.hasOwn(scalarTypes, name)) return { type: scalarTypes[name] };
     if (!declaration || ancestors.has(declaration.id)) {
-        state.warnings.add(declaration ? '循环引用：' + declaration.id : '找不到类型：' + type.name);
+        state.warnings.add(declaration
+            ? t('contract.circularRef', { id: declaration.id })
+            : t('contract.typeNotFound', { name: type.name }));
         return {};
     }
     if (declaration.isEnum) return { type: 'string', enum: declaration.enumValues };
@@ -111,7 +148,8 @@ function makeSchema(type, state, ancestors = new Set()) {
     for (const field of declaration.fields) {
         const tags = field.annotations;
         const key = fieldName(field, declaration, state.naming);
-        if ((tags.JsonIgnore && tags.JsonIgnore.value !== false)
+        if (isIgnored(state.ignored, field, key)
+            || (tags.JsonIgnore && tags.JsonIgnore.value !== false)
             || tags.JSONField?.[state.direction === 'request' ? 'deserialize' : 'serialize'] === false
             || tags.JsonProperty?.access?.expression?.endsWith(state.direction === 'request' ? '.READ_ONLY' : '.WRITE_ONLY')) {
             fields.delete(key);
@@ -134,7 +172,7 @@ function routePaths(annotation = {}) {
     const value = annotation.path ?? annotation.value ?? '';
     const paths = Array.isArray(value) ? value : [value];
     if (paths.some(item => typeof item !== 'string' || /\$\{/.test(item))) {
-        throw new Error('当前路由包含无法静态解析的路径常量或配置占位符。');
+        throw new Error(t('contract.dynamicRoutePath'));
     }
     return paths.length ? paths : [''];
 }
@@ -149,10 +187,8 @@ function routePath(base, path) {
     return joined.replace(/\{([\w-]+):[^{}]+\}/g, '{$1}');
 }
 
-/** 取出用户光标所在方法的路径和 HTTP 动词；多路由保留供用户选择。 */
-function selectRoutes(scan, line) {
-    const method = scan.methods.find(item => line >= item.start && line <= item.end);
-    if (!method) return [];
+/** 提取单个 Spring MVC 方法声明的全部路由（展开多路径与多 HTTP 方法）。 */
+function routesForMethod(method) {
     const route = Object.keys(mappings).find(name => Object.hasOwn(method.annotations, name));
     if (!route) return [];
     const annotation = method.annotations[route];
@@ -162,21 +198,33 @@ function selectRoutes(scan, line) {
     const methodNames = mappings[route] ? [mappings[route]] : constraint(annotation);
     const verbs = methodNames.length ? methodNames : classMethods;
     if (!verbs.length || verbs.some(verb => !/^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE)$/.test(verb))) {
-        throw new Error('当前路由需要声明明确的 HTTP 方法。');
+        throw new Error(t('contract.missingHttpMethod'));
     }
     const routes = routePaths(owner).flatMap(base => routePaths(annotation)
         .flatMap(path => verbs.map(verb => ({ ...method, path: routePath(base, path), httpMethod: verb }))));
     return [...new Map(routes.map(item => [item.httpMethod + ' ' + item.path, item])).values()];
 }
 
+/** 取出用户光标所在方法的路径和 HTTP 动词；多路由保留供用户选择。 */
+function selectRoutes(scan, line) {
+    const method = scan.methods.find(item => line >= item.start && line <= item.end);
+    return method ? routesForMethod(method) : [];
+}
+
+/** 提取当前 Java 文件中所有 Spring MVC 方法的路由并按方法与路径去重。 */
+function selectAllRoutes(scan) {
+    const all = scan.methods.flatMap(method => routesForMethod(method));
+    return [...new Map(all.map(item => [item.httpMethod + ' ' + item.path, item])).values()];
+}
+
 /** 将 Spring 参数及其默认值转换为 YApi 的路径、查询或请求头条目。 */
 function parameter(bindingName, binding, javaParameter, method) {
     const wireName = binding.name || binding.value || javaParameter.name;
-    if (typeof wireName !== 'string') throw new Error('无法静态解析参数名：' + javaParameter.name);
+    if (typeof wireName !== 'string') throw new Error(t('contract.unresolvedParamName', { name: javaParameter.name }));
     const hasDefault = typeof binding.defaultValue === 'string'
         || (binding.defaultValue !== undefined && !/DEFAULT_NONE$/.test(binding.defaultValue.expression || ''));
     if (hasDefault && typeof binding.defaultValue !== 'string') {
-        throw new Error('无法静态解析参数默认值：' + wireName);
+        throw new Error(t('contract.unresolvedParamDefault', { name: wireName }));
     }
     const required = binding.required !== false && !hasDefault;
     return {
@@ -190,8 +238,19 @@ function parameter(bindingName, binding, javaParameter, method) {
 /** 生成一个 YApi 接口的候选字段，并区分可安全更新的请求和响应结构。 */
 function makeContract(route, scan, settings = {}) {
     const types = new Map(scan.types.map(item => [item.id, item]));
-    const request = { types, naming: settings.fieldNaming, warnings: new Set(), direction: 'request' };
-    const response = { ...request, warnings: new Set(), direction: 'response' };
+    const request = {
+        types,
+        naming: settings.fieldNaming,
+        warnings: new Set(),
+        direction: 'request',
+        ignored: ignoredNames(settings.ignoreRequestFields, 'ignoreRequestFields'),
+    };
+    const response = {
+        ...request,
+        warnings: new Set(),
+        direction: 'response',
+        ignored: ignoredNames(settings.ignoreResponseFields, 'ignoreResponseFields'),
+    };
     const result = {
         method: route.httpMethod,
         path: route.path,
@@ -202,16 +261,21 @@ function makeContract(route, scan, settings = {}) {
     for (const item of route.parameters) {
         const tag = Object.keys(bindings).find(name => Object.hasOwn(item.annotations, name));
         if (tag) {
-            result[bindings[tag]].push(parameter(tag, item.annotations[tag], item, route));
+            const entry = parameter(tag, item.annotations[tag], item, route);
+            if (tag !== 'RequestParam' || !isIgnored(request.ignored, item, entry.name)) {
+                result[bindings[tag]].push(entry);
+            }
         } else if (item.annotations.RequestBody) {
             result.req_body_type = 'json';
             result.req_body_is_json_schema = true;
             result.req_body_other = JSON.stringify(makeSchema(parseType(item.type, route.owner), request));
         } else if (!transportTypes.has(shortName(item.type))) {
             if (Object.hasOwn(scalarTypes, shortName(item.type)) && !item.annotations.ModelAttribute) {
-                result.req_query.push({ ...parameter('RequestParam', { required: false }, item, route) });
+                if (!request.ignored.has(item.name)) {
+                    result.req_query.push(parameter('RequestParam', { required: false }, item, route));
+                }
             } else {
-                request.warnings.add('未解析的请求参数绑定：' + item.name);
+                request.warnings.add(t('contract.unresolvedParamBinding', { name: item.name }));
             }
         }
     }
@@ -219,7 +283,7 @@ function makeContract(route, scan, settings = {}) {
     result.req_params = pathNames.map(name =>
         result.req_params.find(item => item.name === name) || { name, desc: '' });
     const type = parseType(route.returnType, route.owner);
-    const wrapper = settings.responseWrapper?.trim();
+    const wrapper = settings.responseWrapper?.trim() || detectResponseWrapper(types, settings.projectRoot);
     const bodyType = shortName(type.name) === 'ResponseEntity' && type.args[0] ? type.args[0] : type;
     const skipWrapper = route.annotations.NoResponseWrapper || route.ownerAnnotations.NoResponseWrapper
         || shortName(bodyType.name) === 'String' || shortName(bodyType.name) === shortName(wrapper || '');
@@ -238,4 +302,4 @@ function makeContract(route, scan, settings = {}) {
     };
 }
 
-module.exports = { selectRoutes, makeContract };
+module.exports = { selectRoutes, selectAllRoutes, makeContract };

@@ -6,6 +6,9 @@ const { before, after, test } = require('node:test');
 const { scanJava } = require('../src/java');
 const { selectRoutes, makeContract } = require('../src/contract');
 const { createClient, planSave, editable, fingerprint } = require('../src/yapi');
+const { setLanguage } = require('../src/i18n');
+
+setLanguage('zh-cn');
 
 let directory;
 let scan;
@@ -39,6 +42,7 @@ before(async () => {
     const source = path.join(directory, 'OrderController.java');
     const dto = path.join(directory, 'Query.java');
     const envelope = path.join(directory, 'Envelope.java');
+    const advice = path.join(directory, 'ResponseAdvice.java');
     await Promise.all([
         fs.writeFile(source, sourceLines.join('\n')),
         fs.writeFile(dto, [
@@ -55,8 +59,17 @@ before(async () => {
             '}',
         ].join('\n')),
         fs.writeFile(envelope, 'package shared; class Envelope<T> { String resultCode; T data; }'),
+        fs.writeFile(advice, [
+            'package web;',
+            'import shared.Envelope;',
+            '@ControllerAdvice',
+            'class ResponseAdvice implements ResponseBodyAdvice<Object> {',
+            '  private boolean defaultWrapper = true;',
+            '  Object beforeBodyWrite(Object body) { return Envelope.ok(body); }',
+            '}',
+        ].join('\n')),
     ]);
-    scan = await scanJava({ extensionPath: root, source, files: [dto, envelope] });
+    scan = await scanJava({ extensionPath: root, source, files: [dto, envelope, advice] });
 });
 
 /** 删除当前测试创建的临时目录。 */
@@ -159,4 +172,77 @@ test('YApi 失败和跨项目匹配会中止', async () => {
         }),
     });
     await assert.rejects(crossProject.find('GET', '/point'), /当前项目/);
+});
+
+test('从同一仓库的默认响应切面推导泛型包装，支持显式跳过', () => {
+    const route = selectRoutes(scan, 15)[0];
+    const automatic = makeContract(route, scan, { projectRoot: directory, fieldNaming: 'snake_case' });
+    assert.deepEqual(automatic.responseWarnings, []);
+    const schema = JSON.parse(automatic.result.res_body);
+    assert.deepEqual(Object.keys(schema.properties), ['result_code', 'data']);
+    assert.ok(schema.properties.data.properties.vin_number);
+    const unwrapped = makeContract({ ...route, annotations: { ...route.annotations, NoResponseWrapper: {} } },
+        scan, { projectRoot: directory });
+    assert.ok(JSON.parse(unwrapped.result.res_body).properties.vin_number);
+    const external = makeContract(route, scan, { projectRoot: path.join(directory, 'other') });
+    assert.equal(Object.hasOwn(JSON.parse(external.result.res_body).properties, 'data'), false);
+});
+
+test('独立忽略请求体、查询和响应体字段，并同步移除 required 标记', () => {
+    const contract = makeContract(selectRoutes(scan, 15)[0], scan, {
+        ...options,
+        ignoreRequestFields: ['request_id', 'vin_number'],
+        ignoreResponseFields: ['itemCount', 'result_code'],
+    });
+    const request = JSON.parse(contract.result.req_body_other);
+    assert.deepEqual(Object.keys(request.properties), ['line_items', 'job_status']);
+    assert.equal(Object.hasOwn(request, 'required'), false);
+    const response = JSON.parse(contract.result.res_body);
+    assert.deepEqual(Object.keys(response.properties), ['data']);
+    assert.ok(response.properties.data.properties.vin_number);
+    assert.deepEqual(response.properties.data.properties.line_items.items.properties, {});
+    const query = makeContract(selectRoutes(scan, 11)[0], scan, { ignoreRequestFields: ['page_no', 'order_no'] });
+    assert.deepEqual(query.result.req_query, []);
+    assert.equal(query.result.req_params[1].name, 'order_no');
+});
+
+test('已有 Schema 保持顺序和兼容类型拼写，保留真实增删和类型变化', () => {
+    const old = {
+        type: 'object', required: ['count', 'removed'], title: '历史文档', properties: {
+            rows: { type: 'array', description: '历史说明', items: { type: 'object', properties: {
+                value: { type: 'String', mock: { mock: '@word' } },
+                date: { type: 'Date', mock: { mock: '@timestamp' } },
+            } } },
+            count: { type: 'Long', mock: { mock: '@integer' } },
+            removed: { type: 'String' },
+        },
+    };
+    const regenerated = {
+        type: 'object', properties: {
+            added: { type: 'string' },
+            count: { type: 'integer' },
+            rows: { type: 'array', items: { type: 'object', properties: {
+                date: { type: 'string' }, value: { type: 'integer' },
+            } }, description: '源码说明' },
+        }, required: ['added', 'count'],
+    };
+    const contract = { result: {
+        title: '列表', method: 'GET', path: '/list', req_params: [], req_query: [], req_headers: [],
+        res_body: JSON.stringify(regenerated), res_body_type: 'json', res_body_is_json_schema: true,
+    }, requestWarnings: [], responseWarnings: [] };
+    const plan = planSave({ existing: {
+        _id: 9, catid: 2, res_body: JSON.stringify(old), res_body_type: 'json', res_body_is_json_schema: true,
+    }, contract, projectId: 1 });
+    const next = JSON.parse(plan.after.res_body);
+    assert.deepEqual(Object.keys(next), ['type', 'required', 'title', 'properties']);
+    assert.deepEqual(next.required, ['count', 'added']);
+    assert.deepEqual(Object.keys(next.properties), ['rows', 'count', 'added']);
+    assert.deepEqual(Object.keys(next.properties.rows.items.properties), ['value', 'date']);
+    assert.deepEqual(next.properties.count, old.properties.count);
+    assert.deepEqual(next.properties.rows.items.properties.date, old.properties.rows.items.properties.date);
+    assert.deepEqual(next.properties.rows.items.properties.value, { type: 'Integer' });
+    assert.equal(next.properties.rows.description, '历史说明');
+    assert.equal(next.properties.added.type, 'String');
+    const fresh = planSave({ contract, categoryId: 2, projectId: 1 });
+    assert.equal(JSON.parse(fresh.after.res_body).properties.added.type, 'string');
 });

@@ -1,0 +1,15 @@
+{
+  "ext.description": "Preview and sync YApi API documentation from Spring MVC source code.",
+  "cmd.configure.title": "Open Project Settings",
+  "cmd.preview.title": "Preview Current Method",
+  "cmd.preview.shortTitle": "YApi: Preview Current Method",
+  "cmd.previewFile.title": "Preview Current File",
+  "cmd.previewFile.shortTitle": "YApi: Preview Current File",
+  "cmd.publish.title": "Publish Current Preview",
+  "config.javaHome.description": "Path to JDK 8 or newer used for Java source parsing. Defaults to JAVA_HOME or PATH.",
+  "config.sourceRoots.description": "Additional Java source root directories. Relative paths are resolved from the current Git repository root.",
+  "config.responseWrapper.description": "Fully qualified class name of the response wrapper. Leave empty to auto-detect a default ResponseBodyAdvice in source.",
+  "config.ignoreRequestFields.description": "String array of field names to exclude from request body and query parameter docs (exact, case-sensitive), e.g. [\"app_id\", \"requestId\"]. Supports Java field names or serialized names.",
+  "config.ignoreResponseFields.description": "String array of field names to exclude from response body docs (exact, case-sensitive), e.g. [\"traceId\", \"result_code\"]. Supports Java field names or serialized names.",
+  "config.fieldNaming.description": "JSON field naming strategy. Individual fields can still override names via @JsonProperty."
+}

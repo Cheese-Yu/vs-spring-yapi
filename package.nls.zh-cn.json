@@ -1,0 +1,15 @@
+{
+  "ext.description": "从 Spring MVC 源码预览并同步 YApi 接口文档。",
+  "cmd.configure.title": "打开项目设置",
+  "cmd.preview.title": "预览当前方法",
+  "cmd.preview.shortTitle": "YApi: 预览当前方法",
+  "cmd.previewFile.title": "预览当前文件所有接口",
+  "cmd.previewFile.shortTitle": "YApi: 预览当前文件所有接口",
+  "cmd.publish.title": "发布当前预览",
+  "config.javaHome.description": "用于源码解析的 JDK 8 或更新版本路径。缺省时使用 JAVA_HOME 或 PATH。",
+  "config.sourceRoots.description": "额外 Java 源码根目录。相对路径从当前 Git 仓库根目录解析。",
+  "config.responseWrapper.description": "手动指定响应包装类全名。留空时尝试识别源码中的默认 ResponseBodyAdvice。",
+  "config.ignoreRequestFields.description": "字符串数组。从请求体和查询参数文档中排除的字段名（精确匹配、区分大小写），例如 [\"app_id\", \"requestId\"]，支持 Java 字段名或序列化后的名称。",
+  "config.ignoreResponseFields.description": "字符串数组。从响应体文档中排除的字段名（精确匹配、区分大小写），例如 [\"traceId\", \"result_code\"]，支持 Java 字段名或序列化后的名称。",
+  "config.fieldNaming.description": "JSON 字段命名策略。字段可用 @JsonProperty 显式指定名称。"
+}

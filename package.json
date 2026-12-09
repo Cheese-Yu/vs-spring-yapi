@@ -1,8 +1,8 @@
 {
   "name": "vs-spring-yapi",
   "displayName": "Spring YApi",
-  "description": "从 Spring MVC 源码预览并同步 YApi 接口文档。",
-  "version": "0.1.0",
+  "description": "%ext.description%",
+  "version": "0.3.3",
   "private": true,
   "publisher": "cheese-yu",
   "repository": {
@@ -19,15 +19,26 @@
   },
   "contributes": {
     "commands": [
-      { "command": "springYapi.configure", "title": "配置项目", "category": "Spring YApi" },
-      { "command": "springYapi.preview", "title": "预览当前方法", "category": "Spring YApi" },
-      { "command": "springYapi.publish", "title": "发布当前预览", "category": "Spring YApi" }
+      { "command": "springYapi.configure", "title": "%cmd.configure.title%", "category": "Spring YApi" },
+      { "command": "springYapi.preview", "title": "%cmd.preview.title%", "shortTitle": "%cmd.preview.shortTitle%", "category": "Spring YApi" },
+      { "command": "springYapi.previewFile", "title": "%cmd.previewFile.title%", "shortTitle": "%cmd.previewFile.shortTitle%", "category": "Spring YApi" },
+      { "command": "springYapi.publish", "title": "%cmd.publish.title%", "category": "Spring YApi" }
     ],
     "menus": {
       "editor/context": [
-        { "command": "springYapi.preview", "when": "editorLangId == java && resourceScheme == file", "group": "navigation@90" }
+        { "command": "springYapi.preview", "when": "editorLangId == java && resourceScheme == file", "group": "navigation@90" },
+        { "command": "springYapi.previewFile", "when": "editorLangId == java && resourceScheme == file", "group": "navigation@91" }
+      ],
+      "explorer/context": [
+        { "command": "springYapi.previewFile", "when": "resourceScheme == file && resourceExtname == .java", "group": "navigation@91" }
       ]
     },
+    "jsonValidation": [
+      {
+        "fileMatch": "**/.vscode/spring-yapi.json",
+        "url": "./schemas/spring-yapi.schema.json"
+      }
+    ],
     "configuration": {
       "title": "Spring YApi",
       "properties": {
@@ -35,27 +46,41 @@
           "type": "string",
           "scope": "machine-overridable",
           "default": "",
-          "description": "用于源码解析的 JDK 8 或更新版本路径。缺省时使用 JAVA_HOME 或 PATH。"
+          "description": "%config.javaHome.description%"
         },
         "springYapi.sourceRoots": {
           "type": "array",
           "items": { "type": "string" },
           "scope": "resource",
           "default": [],
-          "description": "额外 Java 源码根目录。相对路径从当前 Git 仓库根目录解析。"
+          "description": "%config.sourceRoots.description%"
         },
         "springYapi.responseWrapper": {
           "type": "string",
           "scope": "resource",
           "default": "",
-          "description": "ResponseBodyAdvice 添加的泛型包装类全名，例如 com.example.api.BaseResponse。"
+          "description": "%config.responseWrapper.description%"
+        },
+        "springYapi.ignoreRequestFields": {
+          "type": "array",
+          "items": { "type": "string" },
+          "scope": "resource",
+          "default": [],
+          "description": "%config.ignoreRequestFields.description%"
+        },
+        "springYapi.ignoreResponseFields": {
+          "type": "array",
+          "items": { "type": "string" },
+          "scope": "resource",
+          "default": [],
+          "description": "%config.ignoreResponseFields.description%"
         },
         "springYapi.fieldNaming": {
           "type": "string",
           "scope": "resource",
           "enum": ["java", "snake_case"],
           "default": "java",
-          "description": "JSON 字段命名策略。字段可用 @JsonProperty 显式指定名称。"
+          "description": "%config.fieldNaming.description%"
         }
       }
     }

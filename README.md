@@ -1,28 +1,78 @@
 # Spring YApi
 
-在 Cursor 或 VS Code 中，从 Spring MVC Controller 生成接口草稿、对比已有 YApi 文档，然后发布选中的接口。解析过程使用 JDK 的 Java 语法树，业务服务无需启动。
+English | [简体中文](./README.zh-CN.md)
 
-## 使用
+Preview API drafts from Spring MVC Controllers, diff against existing YApi documentation, and publish selected endpoints directly from Cursor or VS Code. Source parsing uses the JDK Java syntax tree—no need to start your backend service.
 
-1. 安装 VSIX，打开 Java 项目目录并确保本机有 JDK 8 或更新版本。
-2. 从命令面板运行 **Spring YApi: 配置项目**，输入服务器根地址、项目 ID 和项目 Token。Token 通过编辑器的 SecretStorage 保存。
-3. 保存 Controller，光标放在方法上，从右键菜单选择 **预览当前方法**。已有接口按项目内的 HTTP 方法和路径匹配，新接口可以选择分组。
-4. 检查差异后，从命令面板运行 **Spring YApi: 发布当前预览**。发布前会重新解析源码并核对 YApi 当前内容。
+The extension UI, commands, settings, and runtime prompts automatically follow your VS Code / Cursor Display Language (English and Simplified Chinese).
 
-可在编辑器设置里配置下面几项：
+## Usage
 
-| 设置 | 用途 |
+1. Install the VSIX, open your Java project directory, and make sure JDK 8 or newer is available locally.
+2. Run **Spring YApi: Open Project Settings** from the Command Palette. It creates and opens `.vscode/spring-yapi.json` in the current repository so you can fill in `baseUrl`, `projectId`, and `token`.
+3. Save your Controller file, then either:
+   - Place the cursor inside a handler method and choose **YApi: Preview Current Method** from the editor context menu (or **Preview Current Method** from the Command Palette), or
+   - Choose **YApi: Preview Current File** from the editor or Explorer context menu on a `.java` file (or **Preview Current File** from the Command Palette) to preview all Spring MVC endpoints in the file in a single diff.
+   Existing endpoints are matched by HTTP method and path; new endpoints prompt you to pick a YApi category.
+4. Review the diff, then run **Spring YApi: Publish Current Preview** from the Command Palette to publish the previewed method or batch-publish all changed endpoints in the file. Before publishing, the extension re-checks the repo binding, local source, and remote YApi state.
+
+## Project Configuration
+
+Project bindings are stored strictly per repository in `<repo-root>/.vscode/spring-yapi.json` (never in global User Settings, preventing accidental cross-repo publishes). Running **Spring YApi: Open Project Settings** scaffolds the file with JSON Schema autocomplete and validation:
+
+```json
+{
+  "name": "Order Service",
+  "baseUrl": "https://apidoc.example.com",
+  "projectId": 2038,
+  "token": "your-yapi-project-token"
+}
+```
+
+- `name`: Optional display name shown in diff titles (defaults to `Project <projectId>` when empty).
+- `baseUrl`: Required YApi server root URL.
+- `projectId`: Required YApi project ID (positive integer).
+- `token`: Required YApi project token. Add `.vscode/spring-yapi.json` to `.gitignore` to avoid committing secrets to Git.
+
+Both single-folder workspaces and multi-root workspaces are supported—the extension resolves `.vscode/spring-yapi.json` from the Git repository root of the active file.
+
+## Source Parsing Settings
+
+| Setting | Description |
 | --- | --- |
-| `springYapi.javaHome` | 指定解析器使用的 JDK。默认从 `JAVA_HOME` 或 `PATH` 查找。 |
-| `springYapi.sourceRoots` | 当 DTO 定义在其他源码仓库时添加对应根目录，例如 `["../shared-backend"]`。相对路径从当前 Git 仓库根目录解析。 |
-| `springYapi.responseWrapper` | 指定框架在运行时添加的泛型响应包装类全名，例如 `com.example.api.BaseResponse`。 |
-| `springYapi.fieldNaming` | 默认使用 Java 字段名。全局 Jackson 命名策略为下划线时设为 `snake_case`。 |
+| `springYapi.javaHome` | Path to JDK 8 or newer for Java parsing. Defaults to `JAVA_HOME` or `PATH`. |
+| `springYapi.sourceRoots` | Additional Java source root directories when DTOs live in sibling repos, e.g. `["../shared-backend"]`. Relative paths resolve from the current Git repo root. |
+| `springYapi.responseWrapper` | Fully qualified class name of the response wrapper. Leave empty to auto-detect a global `ResponseBodyAdvice` in source. |
+| `springYapi.fieldNaming` | Defaults to `java` field names. Set to `snake_case` if your global Jackson naming strategy uses snake case. |
+| `springYapi.ignoreRequestFields` | String array (`string[]`) of field names to exclude from JSON request body and query parameter docs, e.g. `["app_id", "requestId"]`. |
+| `springYapi.ignoreResponseFields` | String array (`string[]`) of field names to exclude from JSON response body docs, e.g. `["traceId", "result_code"]`. |
 
-当前支持常用的 Spring MVC 路由、路径参数、查询参数、请求头、JSON 请求体、Javadoc 和常见 DTO 泛型。路径常量、运行时动态路由、第三方二进制依赖中的字段及循环 DTO 需要项目侧提供源码或进一步扩展。遇到无法解析的 Schema，更新已有接口时预览沿用 YApi 现有值，创建新接口时会提示缺失类型。
+### Ignored Fields Format (`ignoreRequestFields` / `ignoreResponseFields`)
 
-## 本地开发
+- **Format**: JSON string array (`string[]`). Add items one by one in Settings UI or directly in `.vscode/settings.json`:
 
-需要 Node.js 18 或更新版本和 JDK。
+```json
+{
+  "springYapi.ignoreRequestFields": ["app_id", "requestId"],
+  "springYapi.ignoreResponseFields": ["traceId", "result_code"]
+}
+```
+
+- **Matching rules**:
+  - **Exact, case-sensitive match** (leading/trailing whitespace is trimmed). Wildcards and dotted paths (like `a.b`) are not supported.
+  - Matches either the **Java source field/parameter name** or the **serialized wire name** (from `@JsonProperty`, `@RequestParam`, or `snake_case` conversion).
+  - Applies recursively to inherited fields and nested DTOs, and removes matched fields from `required`.
+- **Scope**:
+  - `ignoreRequestFields`: Applies to `@RequestBody` JSON schemas and query parameters (`@RequestParam` and plain scalar query params). Does not affect `@PathVariable` or `@RequestHeader`.
+  - `ignoreResponseFields`: Applies to JSON response bodies (including the response wrapper and nested DTOs).
+
+When previewing an existing endpoint, the extension preserves existing field ordering, compatible type spellings, descriptions, and hand-written mocks, while appending newly added fields at the end and showing real structural/type changes in the diff.
+
+Supports common Spring MVC routes, path variables, query parameters, request headers, JSON request bodies, Javadoc, and common DTO generics. Path constants, dynamic runtime routes, fields only in third-party binaries, and circular DTOs require source availability or further extension. When an unresolved schema is encountered, updates fall back to existing YApi definitions while new endpoints report the missing types.
+
+## Local Development
+
+Requires Node.js 18+ and a JDK.
 
 ```sh
 npm ci
@@ -30,4 +80,4 @@ npm test
 npm run package
 ```
 
-生成的 `vs-spring-yapi-0.1.0.vsix` 可以通过编辑器命令 **Extensions: Install from VSIX...** 安装。
+Install the generated `.vsix` via **Extensions: Install from VSIX...** in VS Code or Cursor.

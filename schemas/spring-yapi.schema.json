@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Spring YApi Project Config / Spring YApi 项目配置",
+  "description": "YApi project binding for the current repository. / 当前仓库绑定的 YApi 项目配置，仅对当前仓库生效。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["baseUrl", "projectId", "token"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Optional display name shown in preview titles. / 预览中显示的项目名称（可选，留空时默认显示为「项目 <projectId>」）。"
+    },
+    "baseUrl": {
+      "type": "string",
+      "description": "YApi server root URL, e.g. https://apidoc.example.com / YApi 服务器根地址，例如 https://apidoc.example.com"
+    },
+    "projectId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "YApi project ID (positive integer). / YApi 项目 ID（正整数）。"
+    },
+    "token": {
+      "type": "string",
+      "description": "YApi project token. Add .vscode/spring-yapi.json to .gitignore to avoid committing secrets. / YApi 项目的 Token。建议将 .vscode/spring-yapi.json 加入 .gitignore 避免提交到 Git。"
+    }
+  }
+}
