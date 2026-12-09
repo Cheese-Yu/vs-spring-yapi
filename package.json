@@ -2,7 +2,7 @@
   "name": "vs-spring-yapi",
   "displayName": "Spring YApi",
   "description": "%ext.description%",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "private": true,
   "publisher": "cheese-yu",
   "repository": {
