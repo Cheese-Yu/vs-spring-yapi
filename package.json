@@ -93,6 +93,11 @@
         "command": "springYapi.copyEndpointPath",
         "title": "%cmd.copyEndpointPath.title%",
         "icon": "$(copy)"
+      },
+      {
+        "command": "springYapi.copyYapiUrl",
+        "title": "%cmd.copyYapiUrl.title%",
+        "icon": "$(link)"
       }
     ],
     "menus": {
@@ -106,6 +111,11 @@
           "command": "springYapi.previewFile",
           "when": "editorLangId == java && resourceScheme == file",
           "group": "navigation@91"
+        },
+        {
+          "command": "springYapi.copyYapiUrl",
+          "when": "editorLangId == java && resourceScheme == file",
+          "group": "navigation@92"
         }
       ],
       "explorer/context": [
@@ -144,6 +154,11 @@
           "group": "inline@2"
         },
         {
+          "command": "springYapi.copyYapiUrl",
+          "when": "view == springYapi.apiList && viewItem == endpoint",
+          "group": "inline@3"
+        },
+        {
           "command": "springYapi.preview",
           "when": "view == springYapi.apiList && viewItem == endpoint",
           "group": "1_actions@1"
@@ -152,6 +167,11 @@
           "command": "springYapi.copyEndpointPath",
           "when": "view == springYapi.apiList && viewItem == endpoint",
           "group": "1_actions@2"
+        },
+        {
+          "command": "springYapi.copyYapiUrl",
+          "when": "view == springYapi.apiList && viewItem == endpoint",
+          "group": "1_actions@3"
         },
         {
           "command": "springYapi.previewFile",

@@ -8,6 +8,7 @@
   "cmd.toggleGroupBy.title": "切换分组方式（Controller / 路径）",
   "cmd.openEndpoint.title": "打开源码文件",
   "cmd.copyEndpointPath.title": "复制接口路径",
+  "cmd.copyYapiUrl.title": "YApi: 复制接口文档链接",
   "view.container.title": "Spring YApi",
   "view.apiList.name": "API 列表",
   "view.apiList.welcome": "当前工作区未扫描到 Spring MVC 接口。\n请确认已打开包含 @RestController 或 @Controller 的本地 Java 项目。\n[刷新列表](command:springYapi.refreshApiList)",
