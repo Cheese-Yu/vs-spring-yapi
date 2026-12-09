@@ -275,7 +275,6 @@ function createApiTreeProvider({ vscode, scanWorkspace, workspaceState, getWorks
                 vscode.TreeItemCollapsibleState.None,
             );
             item.id = element.id;
-            item.description = element.title;
             item.contextValue = 'endpoint';
             const colorId = METHOD_COLORS[element.httpMethod] || 'charts.purple';
             item.iconPath = new vscode.ThemeIcon('symbol-method', new vscode.ThemeColor(colorId));
