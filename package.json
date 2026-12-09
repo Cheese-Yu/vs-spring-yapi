@@ -1,0 +1,74 @@
+{
+  "name": "vs-spring-yapi",
+  "displayName": "Spring YApi",
+  "description": "从 Spring MVC 源码预览并同步 YApi 接口文档。",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "cheese-yu",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Cheese-Yu/vs-spring-yapi.git"
+  },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other"],
+  "main": "./src/extension.js",
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      { "command": "springYapi.configure", "title": "配置项目", "category": "Spring YApi" },
+      { "command": "springYapi.preview", "title": "预览当前方法", "category": "Spring YApi" },
+      { "command": "springYapi.publish", "title": "发布当前预览", "category": "Spring YApi" }
+    ],
+    "menus": {
+      "editor/context": [
+        { "command": "springYapi.preview", "when": "editorLangId == java && resourceScheme == file", "group": "navigation@90" }
+      ]
+    },
+    "configuration": {
+      "title": "Spring YApi",
+      "properties": {
+        "springYapi.javaHome": {
+          "type": "string",
+          "scope": "machine-overridable",
+          "default": "",
+          "description": "用于源码解析的 JDK 8 或更新版本路径。缺省时使用 JAVA_HOME 或 PATH。"
+        },
+        "springYapi.sourceRoots": {
+          "type": "array",
+          "items": { "type": "string" },
+          "scope": "resource",
+          "default": [],
+          "description": "额外 Java 源码根目录。相对路径从当前 Git 仓库根目录解析。"
+        },
+        "springYapi.responseWrapper": {
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "description": "ResponseBodyAdvice 添加的泛型包装类全名，例如 com.example.api.BaseResponse。"
+        },
+        "springYapi.fieldNaming": {
+          "type": "string",
+          "scope": "resource",
+          "enum": ["java", "snake_case"],
+          "default": "java",
+          "description": "JSON 字段命名策略。字段可用 @JsonProperty 显式指定名称。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "npm run build && node --test test/*.test.js",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --no-dependencies --skip-license"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "2.26.1",
+    "cheerio": "1.0.0-rc.12"
+  },
+  "overrides": { "cheerio": "1.0.0-rc.12" }
+}
