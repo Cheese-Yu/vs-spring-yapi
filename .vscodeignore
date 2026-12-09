@@ -1,4 +1,5 @@
 .gitignore
+.github/**
 java/**
 scripts/**
 test/**
