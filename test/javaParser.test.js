@@ -170,3 +170,72 @@ test('有参 @ControllerAdvice 或 defaultWrapper=false 不会误判为全局响
     const scan = await scanJava({ extensionPath: extensionRoot, source: scopedAdvice, files: [disabledAdvice] });
     assert.equal(scan.types.every(item => !item.responseWrapper), true);
 });
+
+test('注解参数与数组初始化器中的注释节点会被忽略，不污染或覆盖注解值', async () => {
+    const controller = path.join(tempDir, 'CommentedAnnotationController.java');
+    await fs.writeFile(controller, [
+        'package /* pkg */ demo;',
+        '@RestController',
+        '@RequestMapping(/* base */ "/api" /* trailing */)',
+        'public class CommentedAnnotationController {',
+        '  @GetMapping({"/a", /* alternate */ "/b" // eol',
+        '  })',
+        '  public String list(@RequestParam(/* name */ "q") String q) { return ""; }',
+        '}',
+    ].join('\n'));
+
+    const scan = await scanJava({ extensionPath: extensionRoot, source: controller, files: [] });
+    assert.equal(scan.types[0].packageName, 'demo');
+    const [method] = scan.methods;
+    assert.equal(method.ownerAnnotations.RequestMapping.value, '/api');
+    assert.deepEqual(method.annotations.GetMapping.value, ['/a', '/b']);
+    assert.equal(method.parameters[0].annotations.RequestParam.value, 'q');
+
+    const routes = selectRoutes(scan, 7);
+    assert.deepEqual(routes.map(item => `${item.httpMethod} ${item.path}`), ['GET /api/a', 'GET /api/b']);
+});
+
+test('规范化含空白的数组类型语法（字段、参数、返回类型与泛型实参）', async () => {
+    const controller = path.join(tempDir, 'SpacedArrayController.java');
+    const dto = path.join(tempDir, 'SpacedArrayDto.java');
+    await Promise.all([
+        fs.writeFile(controller, [
+            'package demo;',
+            'import java.util.List;',
+            '@RestController',
+            'public class SpacedArrayController {',
+            '  @PostMapping("/arrays")',
+            '  public String[ ] echo(@RequestBody SpacedArrayDto body) { return null; }',
+            '}',
+        ].join('\n')),
+        fs.writeFile(dto, [
+            'package demo;',
+            'import java.util.List;',
+            'class SpacedArrayDto {',
+            '  String[ ] tags;',
+            '  Integer matrix [ ] [ ];',
+            '  List<String[ ]> groups;',
+            '}',
+        ].join('\n')),
+    ]);
+
+    const scan = await scanJava({ extensionPath: extensionRoot, source: controller, files: [dto] });
+    const contract = makeContract(selectRoutes(scan, 6)[0], scan, {});
+    assert.deepEqual(contract.requestWarnings, []);
+    assert.deepEqual(contract.responseWarnings, []);
+
+    const reqSchema = JSON.parse(contract.result.req_body_other);
+    assert.deepEqual(reqSchema.properties.tags, { type: 'array', items: { type: 'string' } });
+    assert.deepEqual(reqSchema.properties.matrix, {
+        type: 'array',
+        items: { type: 'array', items: { type: 'integer' } },
+    });
+    assert.deepEqual(reqSchema.properties.groups, {
+        type: 'array',
+        items: { type: 'array', items: { type: 'string' } },
+    });
+
+    const resSchema = JSON.parse(contract.result.res_body);
+    assert.deepEqual(resSchema, { type: 'array', items: { type: 'string' } });
+});
+

@@ -195,12 +195,14 @@ function annotationValue(node) {
             }
             return { expression: node.text };
         }
-        case 'parenthesized_expression':
-            return node.namedChildCount === 1 ? annotationValue(node.namedChild(0)) : { expression: node.text };
+        case 'parenthesized_expression': {
+            const inner = nonCommentNamedChildren(node);
+            return inner.length === 1 ? annotationValue(inner[0]) : { expression: node.text };
+        }
         case 'element_value_array_initializer': {
             const values = [];
-            for (let i = 0; i < node.namedChildCount; i++) {
-                values.push(annotationValue(node.namedChild(i)));
+            for (const child of nonCommentNamedChildren(node)) {
+                values.push(annotationValue(child));
             }
             return values;
         }
@@ -218,6 +220,25 @@ function annotationValue(node) {
     }
 }
 
+/** 判断节点是否为 tree-sitter extra 注释节点。 */
+function isComment(node) {
+    return node.type === 'line_comment' || node.type === 'block_comment';
+}
+
+/** 返回过滤掉注释节点后的所有命名子节点。 */
+function nonCommentNamedChildren(node) {
+    return node ? node.namedChildren.filter(child => !isComment(child)) : [];
+}
+
+/** 规范化类型文本中的数组维度与空白（如 String[ ] -> String[]），对齐 javac toString 输出。 */
+function normalizeTypeText(text) {
+    return (text || '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/[^\r\n]*/g, '')
+        .replace(/\s*\[\s*\]/g, '[]')
+        .trim();
+}
+
 /** 将 modifiers 上的所有注解按短名收集为键值对象。 */
 function extractAnnotations(modifiers) {
     const result = {};
@@ -232,8 +253,7 @@ function extractAnnotations(modifiers) {
         const args = {};
         const argList = child.childForFieldName('arguments');
         if (argList) {
-            for (let j = 0; j < argList.namedChildCount; j++) {
-                const entry = argList.namedChild(j);
+            for (const entry of nonCommentNamedChildren(argList)) {
                 if (entry.type === 'element_value_pair') {
                     const key = entry.childForFieldName('key')?.text;
                     const value = entry.childForFieldName('value');
@@ -252,7 +272,7 @@ function extractAnnotations(modifiers) {
 function buildVariable(name, type, doc, modifiers) {
     return {
         name,
-        type,
+        type: normalizeTypeText(type),
         doc,
         annotations: extractAnnotations(modifiers),
     };
@@ -267,8 +287,8 @@ function defaultResponseWrapper(declaration, annotations) {
 
     const interfaces = declaration.childForFieldName('interfaces');
     const typeList = interfaces?.namedChildren.find(child => child.type === 'type_list');
-    const implementsAdvice = Boolean(typeList?.namedChildren.some(item =>
-        RESPONSE_BODY_ADVICE_PATTERN.test(item.text.replace(/\s+/g, ''))));
+    const implementsAdvice = Boolean(nonCommentNamedChildren(typeList).some(item =>
+        RESPONSE_BODY_ADVICE_PATTERN.test(normalizeTypeText(item.text).replace(/\s+/g, ''))));
     if (!implementsAdvice) return null;
 
     const body = declaration.childForFieldName('body');
@@ -306,13 +326,13 @@ function defaultResponseWrapper(declaration, annotations) {
     for (let i = 0; i < writerBody.namedChildCount; i++) {
         const statement = writerBody.namedChild(i);
         if (statement.type !== 'return_statement') continue;
-        const returned = statement.namedChild(0);
+        const returned = nonCommentNamedChildren(statement)[0];
         if (!returned || returned.type !== 'method_invocation') return null;
         const object = returned.childForFieldName('object');
         const methodName = returned.childForFieldName('name');
-        const argList = returned.childForFieldName('arguments');
-        if (!object || !argList || argList.namedChildCount === 0) return null;
-        if (methodName?.text === 'ok' && argList.namedChild(0).text === bodyParamName) {
+        const argNodes = nonCommentNamedChildren(returned.childForFieldName('arguments'));
+        if (!object || argNodes.length === 0) return null;
+        if (methodName?.text === 'ok' && argNodes[0].text === bodyParamName) {
             return object.text;
         }
     }
@@ -348,7 +368,7 @@ function readMethod(node, owner, ownerAnnotations, ownerDoc, ownerStart, sourceF
             } else if (param.type === 'spread_parameter') {
                 const declarator = param.namedChildren.find(child => child.type === 'variable_declarator');
                 const paramName = declarator?.childForFieldName('name');
-                const paramType = param.namedChildren.find(
+                const paramType = nonCommentNamedChildren(param).find(
                     child => child.type !== 'modifiers' && child.type !== 'variable_declarator',
                 );
                 if (!paramType || !paramName) continue;
@@ -371,7 +391,7 @@ function readMethod(node, owner, ownerAnnotations, ownerDoc, ownerStart, sourceF
         doc: extractJavadoc(node),
         start,
         end,
-        returnType: returnTypeNode.text,
+        returnType: normalizeTypeText(returnTypeNode.text),
         parameters,
         annotations: extractAnnotations(getModifiers(node)),
         ownerAnnotations,
@@ -469,7 +489,7 @@ function readTypeDeclaration(declaration, context) {
     if (scanAll) return;
 
     const superclass = declaration.childForFieldName('superclass');
-    const parent = superclass?.namedChild(0)?.text || '';
+    const parent = normalizeTypeText(nonCommentNamedChildren(superclass)[0]?.text || '');
     const type = {
         id,
         name: simpleName,
@@ -506,7 +526,7 @@ function parseJavaUnit(parser, content, { sourceFile, selected, scanAll, types, 
         for (let i = 0; i < root.namedChildCount; i++) {
             const child = root.namedChild(i);
             if (child.type === 'package_declaration') {
-                packageName = child.namedChild(0)?.text || '';
+                packageName = nonCommentNamedChildren(child)[0]?.text || '';
             } else if (!scanAll && child.type === 'import_declaration') {
                 let isStatic = false;
                 let hasAsterisk = false;
