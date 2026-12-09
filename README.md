@@ -13,6 +13,7 @@ The extension UI, commands, settings, and runtime prompts automatically follow y
 3. Browse and preview endpoints in either way:
    - **Activity Bar API List**: Click the **Spring YApi** icon in the Activity Bar to view all parsed Spring MVC endpoints across the workspace.
      - Defaults to grouping by **Controller** (automatically adding a top-level **Module** layer in multi-module or multi-root workspaces), and supports switching to **Path Prefix** grouping from the view title bar.
+     - Supports real-time **search and filtering** from the view title bar (or Command Palette) by path, HTTP method, description, method name, Controller, or module with space-separated keywords, and one-click reset.
      - Click an endpoint to jump directly to its Java source line; use inline/context actions to **preview a single method**, **copy the path**, or **preview all endpoints in a Controller file**.
      - Automatically refreshes when Java files under `src/main/java` change, and supports manual refresh.
    - **Editor / Explorer Context Menu**: Save your Controller file, then place the cursor inside a handler method and choose **YApi: Preview Current Method**, or right-click a `.java` file in the editor or Explorer and choose **YApi: Preview Current File** to preview all Spring MVC endpoints in the file in a single diff.

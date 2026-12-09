@@ -250,6 +250,18 @@ const MESSAGES = {
         en: 'API list grouped by path prefix.',
         zh: 'API 列表已切换为按路径前缀分组。',
     },
+    'tree.searchTitle': {
+        en: 'Search API Endpoints',
+        zh: '搜索 API 接口',
+    },
+    'tree.searchPlaceholder': {
+        en: 'Filter by path, HTTP method, description, or Controller (space-separated)',
+        zh: '输入路径、HTTP 方法、接口说明或 Controller 名称（空格分词，清空可重置）',
+    },
+    'tree.searchSummary': {
+        en: 'Search: "{query}" ({matched}/{total})',
+        zh: '搜索：“{query}”（{matched}/{total}）',
+    },
     'common.listSeparator': {
         en: '; ',
         zh: '；',
