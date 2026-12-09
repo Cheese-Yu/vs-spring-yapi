@@ -83,3 +83,7 @@ npm run package
 ```
 
 生成的 VSIX 可以通过编辑器命令 **Extensions: Install from VSIX...** 安装。
+
+## 许可证
+
+本项目基于 [MIT License](./LICENSE) 开源。
