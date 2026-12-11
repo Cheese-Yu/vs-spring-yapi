@@ -78,6 +78,25 @@ function description(doc, parameter) {
     return (doc || '').trim().split(/\r?\n/, 1)[0].replace(/<[^>]+>/g, '').trim();
 }
 
+/** 提取字段的完整多行 Javadoc 说明（保留枚举值等后续行），忽略 @tag 段落。 */
+function fieldDescription(doc) {
+    if (!doc) return '';
+    const bodyLines = [];
+    for (const line of doc.split(/\r?\n/)) {
+        if (/^\s*@[a-zA-Z]/.test(line)) break;
+        bodyLines.push(line);
+    }
+    const text = bodyLines
+        .join('\n')
+        .replace(/<br\s*\/?>[ \t]*\n/gi, '\n')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/?[a-zA-Z][^>]*>/g, '');
+    const cleaned = text.split('\n').map(line => line.trim());
+    while (cleaned.length && !cleaned[0]) cleaned.shift();
+    while (cleaned.length && !cleaned[cleaned.length - 1]) cleaned.pop();
+    return cleaned.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
 /** 按仓库范围识别唯一可解析的泛型包装类，避免其他源码根目录影响当前服务。 */
 function detectResponseWrapper(types, root) {
     const wrappers = new Set();
@@ -156,7 +175,7 @@ function makeSchema(type, state, ancestors = new Set()) {
             required.delete(key);
             continue;
         }
-        const comment = description(field.doc);
+        const comment = fieldDescription(field.doc);
         fields.set(key, { ...resolve(field.type), ...(comment ? { description: comment } : {}) });
         if (tags.NotNull || tags.NotBlank || tags.NotEmpty || tags.JsonProperty?.required === true) required.add(key);
     }

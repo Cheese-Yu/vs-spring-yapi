@@ -213,7 +213,7 @@ test('已有 Schema 保持顺序和兼容类型拼写，保留真实增删和类
                 value: { type: 'String', mock: { mock: '@word' } },
                 date: { type: 'Date', mock: { mock: '@timestamp' } },
             } } },
-            count: { type: 'Long', mock: { mock: '@integer' } },
+            count: { type: 'Long', description: '手写总数说明', mock: { mock: '@integer' } },
             removed: { type: 'String' },
         },
     };
@@ -241,7 +241,8 @@ test('已有 Schema 保持顺序和兼容类型拼写，保留真实增删和类
     assert.deepEqual(next.properties.count, old.properties.count);
     assert.deepEqual(next.properties.rows.items.properties.date, old.properties.rows.items.properties.date);
     assert.deepEqual(next.properties.rows.items.properties.value, { type: 'Integer' });
-    assert.equal(next.properties.rows.description, '历史说明');
+    assert.equal(next.properties.rows.description, '源码说明');
+    assert.equal(next.properties.count.description, '手写总数说明');
     assert.equal(next.properties.added.type, 'String');
     const fresh = planSave({ contract, categoryId: 2, projectId: 1 });
     assert.equal(JSON.parse(fresh.after.res_body).properties.added.type, 'string');

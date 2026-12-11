@@ -155,7 +155,7 @@ function orderedKeys(previous, next) {
     ];
 }
 
-/** 递归同步实际结构，同时沿用同类型字段的历史顺序、拼写、说明和 Mock。 */
+/** 递归同步实际结构，优先采用源码中的字段说明，并沿用同类型字段的历史顺序、拼写与 Mock。 */
 function mergeSchema(previous, next, legacyTypes) {
     if (!next || typeof next !== 'object' || Array.isArray(next)) return next;
     const old = previous && typeof previous === 'object' ? previous : {};
@@ -163,7 +163,12 @@ function mergeSchema(previous, next, legacyTypes) {
     const merged = { ...next };
     if (sameType) {
         for (const key of schemaMetadata) {
-            if (Object.hasOwn(old, key) && (old[key] !== '' || !Object.hasOwn(next, key))) merged[key] = old[key];
+            if (!Object.hasOwn(old, key)) continue;
+            if (key === 'description') {
+                if (!merged.description) merged[key] = old[key];
+            } else if (old[key] !== '' || !Object.hasOwn(next, key)) {
+                merged[key] = old[key];
+            }
         }
     }
     if (typeof next.type === 'string') {
