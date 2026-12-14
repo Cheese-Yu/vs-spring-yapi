@@ -12,10 +12,11 @@
   "cmd.copyYapiUrl.title": "YApi: 复制接口文档链接",
   "view.container.title": "Spring YApi",
   "view.apiList.name": "API 列表",
-  "view.apiList.welcome": "当前工作区未扫描到 Spring MVC 接口。\n请确认已打开包含 @RestController 或 @Controller 的本地 Java 项目。\n[刷新列表](command:springYapi.refreshApiList)",
+  "view.apiList.welcome": "当前工作区未扫描到 Spring MVC 或 FeignClient 接口。\n请确认已打开包含 @RestController、@Controller 或 @FeignClient 的本地 Java 项目。\n[刷新列表](command:springYapi.refreshApiList)",
   "config.sourceRoots.description": "额外 Java 源码根目录。相对路径从当前 Git 仓库根目录解析。",
   "config.responseWrapper.description": "手动指定响应包装类全名。留空时尝试识别源码中的默认 ResponseBodyAdvice。",
   "config.ignoreRequestFields.description": "字符串数组。从请求体和查询参数文档中排除的字段名（精确匹配、区分大小写），例如 [\"app_id\", \"requestId\"]，支持 Java 字段名或序列化后的名称。",
   "config.ignoreResponseFields.description": "字符串数组。从响应体文档中排除的字段名（精确匹配、区分大小写），例如 [\"traceId\", \"result_code\"]，支持 Java 字段名或序列化后的名称。",
-  "config.fieldNaming.description": "JSON 字段命名策略。字段可用 @JsonProperty 显式指定名称。"
+  "config.fieldNaming.description": "JSON 字段命名策略。字段可用 @JsonProperty 显式指定名称。",
+  "config.includeFeignClients.description": "是否在侧边栏 API 列表中扫描并展示 @FeignClient 接口（默认开启）。编辑器右键预览与复制链接始终支持 @FeignClient。"
 }

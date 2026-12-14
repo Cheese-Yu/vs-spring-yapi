@@ -59,9 +59,12 @@ function resolveModuleInfo(sourceFile, workspaceFolders = []) {
     };
 }
 
-/** 组装单个 Controller 节点的辅助描述（优先类注释，其次基础路径，附带接口数量）。 */
-function formatControllerDescription(ownerDoc, ownerBasePath, count) {
-    const hint = ownerDoc || ownerBasePath;
+/** 组装单个 Controller / FeignClient 节点的辅助描述（优先类注释，其次基础路径/服务名，附带接口数量）。 */
+function formatControllerDescription(ownerDoc, ownerBasePath, count, { ownerKind, feignName } = {}) {
+    const hint = ownerDoc || ownerBasePath || feignName;
+    if (ownerKind === 'feign') {
+        return hint ? `Feign · ${hint} · ${count}` : `Feign · ${count}`;
+    }
     return hint ? `${hint} · ${count}` : String(count);
 }
 
@@ -100,7 +103,7 @@ function buildApiTree(endpoints, options = {}) {
             });
     }
 
-    // 按 Controller 分组：多根工作区或存在多个子模块时自动增加模块顶层。
+    // 按 Controller / FeignClient 分组：多根工作区或存在多个子模块时自动增加模块顶层。
     const moduleKeyFor = ep => {
         if (workspaceFolders.length > 1) {
             return ep.subModule ? `${ep.folderName}/${ep.subModule}` : (ep.folderName || 'default');
@@ -131,7 +134,7 @@ function buildApiTree(endpoints, options = {}) {
         }));
 }
 
-/** 按 Controller 类分组并按源码行号排序其接口。 */
+/** 按 Controller / FeignClient 类型分组并按源码行号排序其接口。 */
 function groupByController(endpoints) {
     const controllers = new Map();
     for (const ep of endpoints) {
@@ -143,6 +146,8 @@ function groupByController(endpoints) {
                 ownerDoc: ep.ownerDoc,
                 ownerBasePath: ep.ownerBasePath,
                 ownerStart: ep.ownerStart || 1,
+                ownerKind: ep.ownerKind || 'controller',
+                feignName: ep.feignName || '',
                 sourceFile: ep.sourceFile,
                 relativePath: ep.relativePath,
                 items: [],
@@ -160,11 +165,16 @@ function groupByController(endpoints) {
                 kind: 'controller',
                 id: `controller:${ctrl.sourceFile}:${ctrl.owner}`,
                 label: ctrl.ownerName,
-                description: formatControllerDescription(ctrl.ownerDoc, ctrl.ownerBasePath, children.length),
+                description: formatControllerDescription(ctrl.ownerDoc, ctrl.ownerBasePath, children.length, {
+                    ownerKind: ctrl.ownerKind,
+                    feignName: ctrl.feignName,
+                }),
                 owner: ctrl.owner,
                 ownerDoc: ctrl.ownerDoc,
                 ownerBasePath: ctrl.ownerBasePath,
                 ownerStart: ctrl.ownerStart,
+                ownerKind: ctrl.ownerKind,
+                feignName: ctrl.feignName,
                 sourceFile: ctrl.sourceFile,
                 relativePath: ctrl.relativePath,
                 children,
@@ -260,10 +270,11 @@ function createApiTreeProvider({ vscode, scanWorkspace, workspaceState, getWorks
                 item.id = element.id;
                 item.description = element.description;
                 item.contextValue = 'controller';
-                item.iconPath = new vscode.ThemeIcon('symbol-class');
+                item.iconPath = new vscode.ThemeIcon(element.ownerKind === 'feign' ? 'symbol-interface' : 'symbol-class');
                 if (element.sourceFile) item.resourceUri = vscode.Uri.file(element.sourceFile);
                 item.tooltip = [
                     element.owner,
+                    element.ownerKind === 'feign' && element.feignName ? `@FeignClient(${element.feignName})` : '',
                     element.ownerDoc,
                     element.relativePath ? `${element.relativePath}:${element.ownerStart}` : '',
                 ].filter(Boolean).join('\n');

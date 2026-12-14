@@ -186,6 +186,108 @@ function makeSchema(type, state, ancestors = new Set()) {
     };
 }
 
+/** 判断方法是否来自 @FeignClient 接口。 */
+function isFeignMethod(method) {
+    return method?.ownerKind === 'feign'
+        || (!Object.hasOwn(method?.ownerAnnotations || {}, 'RestController')
+            && !Object.hasOwn(method?.ownerAnnotations || {}, 'Controller')
+            && Object.hasOwn(method?.ownerAnnotations || {}, 'FeignClient'));
+}
+
+/** 读取 @FeignClient 的服务名（name 或 value）。 */
+function feignServiceName(ownerAnnotations = {}) {
+    const feign = ownerAnnotations.FeignClient;
+    if (!feign) return '';
+    const raw = feign.name ?? feign.value;
+    return typeof raw === 'string' ? raw.trim() : '';
+}
+
+/** 读取 @FeignClient 的静态 path 前缀（不将服务名 value/name 视为路径）。 */
+function feignBasePath(ownerAnnotations = {}) {
+    const feign = ownerAnnotations.FeignClient;
+    if (!feign || feign.path === undefined) return '';
+    if (typeof feign.path !== 'string' || /\$\{/.test(feign.path)) {
+        throw new Error(t('contract.dynamicRoutePath'));
+    }
+    return feign.path;
+}
+
+/** 组合类/接口级路径前缀（@FeignClient.path 优先于类级 @RequestMapping）。 */
+function ownerBasePaths(ownerAnnotations = {}) {
+    const feignPath = feignBasePath(ownerAnnotations);
+    const mappingPaths = routePaths(ownerAnnotations.RequestMapping);
+    if (!feignPath) return mappingPaths;
+    return mappingPaths.map(base => routePath(feignPath, base));
+}
+
+/** 将 @SpringQueryMap 标注的 DTO 展开为扁平的查询参数列表。 */
+function expandQueryMap(type, state, ancestors = new Set(), prefix = '') {
+    const name = shortName(type.name);
+    if (name === 'Map' || name === 'HashMap' || name === 'LinkedHashMap') {
+        return null;
+    }
+    const declaration = resolveType(type, state.types);
+    if (!declaration || ancestors.has(declaration.id)) {
+        state.warnings.add(declaration
+            ? t('contract.circularRef', { id: declaration.id })
+            : t('contract.typeNotFound', { name: type.name }));
+        return [];
+    }
+    if (declaration.isEnum) return [];
+    const seen = new Set([...ancestors, declaration.id]);
+    const bindings = new Map(declaration.parameters.map((parameter, i) => [parameter, type.args[i]])
+        .filter(([, argument]) => argument));
+    const entries = new Map();
+    if (declaration.parent) {
+        const parentEntries = expandQueryMap(
+            substitute(parseType(declaration.parent, declaration.id), bindings),
+            state,
+            seen,
+            prefix,
+        );
+        for (const entry of parentEntries || []) {
+            entries.set(entry.name, entry);
+        }
+    }
+    for (const field of declaration.fields) {
+        const tags = field.annotations;
+        const wireName = fieldName(field, declaration, state.naming);
+        const fullName = prefix ? `${prefix}.${wireName}` : wireName;
+        if (isIgnored(state.ignored, field, wireName)
+            || (prefix && state.ignored.has(fullName))
+            || (tags.JsonIgnore && tags.JsonIgnore.value !== false)
+            || tags.JSONField?.deserialize === false
+            || tags.JsonProperty?.access?.expression?.endsWith('.READ_ONLY')) {
+            entries.delete(fullName);
+            continue;
+        }
+        const resolvedFieldType = substitute(parseType(field.type, declaration.id), bindings);
+        const fieldShortName = shortName(resolvedFieldType.name);
+        const fieldDecl = !Object.hasOwn(scalarTypes, fieldShortName)
+            && fieldShortName !== '[]'
+            && !listTypes.has(fieldShortName)
+            && fieldShortName !== 'Map'
+            && fieldShortName !== 'HashMap'
+            && fieldShortName !== 'LinkedHashMap'
+            ? resolveType(resolvedFieldType, state.types)
+            : undefined;
+        if (fieldDecl && !fieldDecl.isEnum) {
+            const nested = expandQueryMap(resolvedFieldType, state, seen, fullName);
+            for (const entry of nested || []) {
+                entries.set(entry.name, entry);
+            }
+            continue;
+        }
+        const required = Boolean(tags.NotNull || tags.NotBlank || tags.NotEmpty || tags.JsonProperty?.required === true);
+        entries.set(fullName, {
+            name: fullName,
+            required: required ? '1' : '0',
+            desc: fieldDescription(field.doc),
+        });
+    }
+    return [...entries.values()];
+}
+
 /** 读取 Spring 路由注解的别名与多个路径，并拒绝不能静态解析的值。 */
 function routePaths(annotation = {}) {
     const value = annotation.path ?? annotation.value ?? '';
@@ -206,7 +308,7 @@ function routePath(base, path) {
     return joined.replace(/\{([\w-]+):[^{}]+\}/g, '{$1}');
 }
 
-/** 提取单个 Spring MVC 方法声明的全部路由（展开多路径与多 HTTP 方法）。 */
+/** 提取单个 Spring MVC / FeignClient 方法声明的全部路由（展开多路径与多 HTTP 方法）。 */
 function routesForMethod(method) {
     const route = Object.keys(mappings).find(name => Object.hasOwn(method.annotations, name));
     if (!route) return [];
@@ -219,7 +321,7 @@ function routesForMethod(method) {
     if (!verbs.length || verbs.some(verb => !/^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE)$/.test(verb))) {
         throw new Error(t('contract.missingHttpMethod'));
     }
-    const routes = routePaths(owner).flatMap(base => routePaths(annotation)
+    const routes = ownerBasePaths(method.ownerAnnotations).flatMap(base => routePaths(annotation)
         .flatMap(path => verbs.map(verb => ({ ...method, path: routePath(base, path), httpMethod: verb }))));
     return [...new Map(routes.map(item => [item.httpMethod + ' ' + item.path, item])).values()];
 }
@@ -236,7 +338,7 @@ function selectAllRoutes(scan) {
     return [...new Map(all.map(item => [item.httpMethod + ' ' + item.path, item])).values()];
 }
 
-/** 提取工作区全部可静态解析的 Spring MVC 路由，单条动态/异常路由容错跳过。 */
+/** 提取工作区全部可静态解析的 Spring MVC / FeignClient 路由，单条动态/异常路由容错跳过。 */
 function extractWorkspaceRoutes(scan) {
     const dedup = new Map();
     for (const method of scan.methods || []) {
@@ -248,7 +350,7 @@ function extractWorkspaceRoutes(scan) {
         }
         let ownerBasePath = '';
         try {
-            const bases = routePaths(method.ownerAnnotations?.RequestMapping).filter(Boolean);
+            const bases = ownerBasePaths(method.ownerAnnotations).filter(Boolean);
             if (bases.length === 1) ownerBasePath = routePath(bases[0], '');
         } catch {
             ownerBasePath = '';
@@ -256,6 +358,9 @@ function extractWorkspaceRoutes(scan) {
         const ownerName = shortName(method.owner || '');
         const ownerDoc = description(method.ownerDoc);
         const ownerStart = method.ownerStart || 1;
+        const isFeign = isFeignMethod(method);
+        const ownerKind = isFeign ? 'feign' : 'controller';
+        const feignName = isFeign ? feignServiceName(method.ownerAnnotations) : '';
         const sourceFile = method.sourceFile || '';
         for (const route of routes) {
             const key = sourceFile + '::' + route.httpMethod + ' ' + route.path;
@@ -270,6 +375,8 @@ function extractWorkspaceRoutes(scan) {
                 ownerDoc,
                 ownerBasePath,
                 ownerStart,
+                ownerKind,
+                feignName,
                 sourceFile,
                 start: route.start,
                 end: route.end,
@@ -327,6 +434,13 @@ function makeContract(route, scan, settings = {}) {
             if (tag !== 'RequestParam' || !isIgnored(request.ignored, item, entry.name)) {
                 result[bindings[tag]].push(entry);
             }
+        } else if (Object.hasOwn(item.annotations, 'SpringQueryMap')) {
+            const expanded = expandQueryMap(parseType(item.type, route.owner), request);
+            if (expanded === null) {
+                request.warnings.add(t('contract.unresolvedParamBinding', { name: item.name }));
+            } else {
+                result.req_query.push(...expanded);
+            }
         } else if (item.annotations.RequestBody) {
             result.req_body_type = 'json';
             result.req_body_is_json_schema = true;
@@ -345,7 +459,9 @@ function makeContract(route, scan, settings = {}) {
     result.req_params = pathNames.map(name =>
         result.req_params.find(item => item.name === name) || { name, desc: '' });
     const type = parseType(route.returnType, route.owner);
-    const wrapper = settings.responseWrapper?.trim() || detectResponseWrapper(types, settings.projectRoot);
+    const wrapper = isFeignMethod(route)
+        ? undefined
+        : (settings.responseWrapper?.trim() || detectResponseWrapper(types, settings.projectRoot));
     const bodyType = shortName(type.name) === 'ResponseEntity' && type.args[0] ? type.args[0] : type;
     const skipWrapper = route.annotations.NoResponseWrapper || route.ownerAnnotations.NoResponseWrapper
         || shortName(bodyType.name) === 'String' || shortName(bodyType.name) === shortName(wrapper || '');

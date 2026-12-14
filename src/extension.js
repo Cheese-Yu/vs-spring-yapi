@@ -88,7 +88,7 @@ function activate(context) {
         return { routes, scan, options };
     }
 
-    /** 扫描当前工作区所有本地文件夹中的 Spring MVC Controller 并提取接口列表。 */
+    /** 扫描当前工作区所有本地文件夹中的 Spring MVC Controller（及可选 FeignClient）并提取接口列表。 */
     async function scanWorkspaceEndpoints() {
         const folders = (vscode.workspace.workspaceFolders || []).filter(folder => folder.uri.scheme === 'file');
         if (!folders.length) return [];
@@ -98,9 +98,11 @@ function activate(context) {
         )));
         const files = fileLists.flat().map(file => file.fsPath);
         if (!files.length) return [];
+        const includeFeignClients = vscode.workspace.getConfiguration?.('springYapi')?.get?.('includeFeignClients', true) ?? true;
         const scan = await scanWorkspaceJava({
             extensionPath: context.extensionPath,
             files,
+            includeFeignClients,
         });
         return extractWorkspaceRoutes(scan);
     }
@@ -143,6 +145,13 @@ function activate(context) {
         }
         if (typeof vscode.workspace.onDidChangeWorkspaceFolders === 'function') {
             context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(scheduleRefresh));
+        }
+        if (typeof vscode.workspace.onDidChangeConfiguration === 'function') {
+            context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+                if (event.affectsConfiguration('springYapi.includeFeignClients')) {
+                    apiTreeProvider.refresh();
+                }
+            }));
         }
     }
 

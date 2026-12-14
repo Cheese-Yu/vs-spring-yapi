@@ -49,6 +49,7 @@ Both single-folder workspaces and multi-root workspaces are supported—the exte
 | `springYapi.fieldNaming` | Defaults to `java` field names. Set to `snake_case` if your global Jackson naming strategy uses snake case. |
 | `springYapi.ignoreRequestFields` | String array (`string[]`) of field names to exclude from JSON request body and query parameter docs, e.g. `["app_id", "requestId"]`. |
 | `springYapi.ignoreResponseFields` | String array (`string[]`) of field names to exclude from JSON response body docs, e.g. `["traceId", "result_code"]`. |
+| `springYapi.includeFeignClients` | Boolean, defaults to `true`. Controls whether `@FeignClient` interfaces are scanned and shown in the sidebar API list. Editor context menu actions always support `@FeignClient`. |
 
 ### Ignored Fields Format (`ignoreRequestFields` / `ignoreResponseFields`)
 
@@ -66,12 +67,12 @@ Both single-folder workspaces and multi-root workspaces are supported—the exte
   - Matches either the **Java source field/parameter name** or the **serialized wire name** (from `@JsonProperty`, `@RequestParam`, or `snake_case` conversion).
   - Applies recursively to inherited fields and nested DTOs, and removes matched fields from `required`.
 - **Scope**:
-  - `ignoreRequestFields`: Applies to `@RequestBody` JSON schemas and query parameters (`@RequestParam` and plain scalar query params). Does not affect `@PathVariable` or `@RequestHeader`.
+  - `ignoreRequestFields`: Applies to `@RequestBody` JSON schemas and query parameters (`@RequestParam`, `@SpringQueryMap`, and plain scalar query params). Does not affect `@PathVariable` or `@RequestHeader`.
   - `ignoreResponseFields`: Applies to JSON response bodies (including the response wrapper and nested DTOs).
 
 When previewing an existing endpoint, the extension preserves existing field ordering, compatible type spellings, and hand-written mocks; non-empty field Javadoc descriptions (including multi-line enum details) take precedence over existing YApi descriptions, while fields without source comments retain their existing YApi descriptions. Newly added fields are appended at the end, and real structural, description, and type changes are shown in the diff.
 
-Supports common Spring MVC routes, path variables, query parameters, request headers, JSON request bodies, Javadoc, and common DTO generics. Path constants, dynamic runtime routes, fields only in third-party binaries, and circular DTOs require source availability or further extension. When an unresolved schema is encountered, updates fall back to existing YApi definitions while new endpoints report the missing types.
+Supports common Spring MVC / OpenFeign (`@FeignClient`) routes, path variables, query parameters (including `@SpringQueryMap`), request headers, JSON request bodies, Javadoc, and common DTO generics. Path constants, dynamic runtime routes, fields only in third-party binaries, and circular DTOs require source availability or further extension. When an unresolved schema is encountered, updates fall back to existing YApi definitions while new endpoints report the missing types.
 
 ## Local Development
 
