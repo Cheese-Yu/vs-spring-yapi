@@ -2,7 +2,7 @@
   "name": "vs-spring-yapi",
   "displayName": "Spring YApi",
   "description": "%ext.description%",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "private": true,
   "license": "MIT",
   "publisher": "cheese-yu",
@@ -257,6 +257,12 @@
           ],
           "default": "java",
           "description": "%config.fieldNaming.description%"
+        },
+        "springYapi.includeFeignClients": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": true,
+          "description": "%config.includeFeignClients.description%"
         }
       }
     }

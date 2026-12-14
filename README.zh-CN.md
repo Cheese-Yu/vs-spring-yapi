@@ -49,6 +49,7 @@
 | `springYapi.fieldNaming` | 默认使用 Java 字段名。全局 Jackson 命名策略为下划线时设为 `snake_case`。 |
 | `springYapi.ignoreRequestFields` | 字符串数组（`string[]`）。从 JSON 请求体和查询参数文档中排除的字段名，例如 `["app_id", "requestId"]`。 |
 | `springYapi.ignoreResponseFields` | 字符串数组（`string[]`）。从 JSON 响应体文档中排除的字段名，例如 `["traceId", "result_code"]`。 |
+| `springYapi.includeFeignClients` | 布尔值，默认 `true`。控制是否在侧边栏 API 列表中扫描并展示 `@FeignClient` 接口；编辑器右键预览与复制链接始终支持 `@FeignClient`。 |
 
 ### 忽略字段格式说明（`ignoreRequestFields` / `ignoreResponseFields`）
 
@@ -66,12 +67,12 @@
   - 同时支持 **Java 源码字段/参数名** 和 **序列化后的外部名称**（如 `@JsonProperty`、`@RequestParam` 指定名或 `snake_case` 转换后的名称）。
   - 会递归作用于 DTO 继承字段与嵌套对象，并同步移除 `required` 标记。
 - **作用范围**：
-  - `ignoreRequestFields`：作用于 `@RequestBody` JSON 请求体和查询参数（`@RequestParam` 及普通标量查询参数），不影响路径参数（`@PathVariable`）和请求头（`@RequestHeader`）。
+  - `ignoreRequestFields`：作用于 `@RequestBody` JSON 请求体和查询参数（`@RequestParam`、`@SpringQueryMap` 及普通标量查询参数），不影响路径参数（`@PathVariable`）和请求头（`@RequestHeader`）。
   - `ignoreResponseFields`：作用于 JSON 响应体（包含响应包装类及其嵌套 DTO 的字段）。
 
 预览已有接口时，保留仍存在的字段和 Schema 属性的历史顺序，沿用匹配字段的类型拼写和 Mock；源码中存在字段注释（含多行枚举说明）时优先以源码为准更新说明，源码无注释时保留 YApi 已有说明。新增字段追加到同层末尾，真实的结构、注释和字段类型变化均会显示在差异中。
 
-当前支持常用的 Spring MVC 路由、路径参数、查询参数、请求头、JSON 请求体、Javadoc 和常见 DTO 泛型。路径常量、运行时动态路由、第三方二进制依赖中的字段及循环 DTO 需要项目侧提供源码或进一步扩展。遇到无法解析的 Schema，更新已有接口时预览沿用 YApi 现有值，创建新接口时会提示缺失类型。
+当前支持常用的 Spring MVC / OpenFeign（`@FeignClient`）路由、路径参数、查询参数（含 `@SpringQueryMap`）、请求头、JSON 请求体、Javadoc 和常见 DTO 泛型。路径常量、运行时动态路由、第三方二进制依赖中的字段及循环 DTO 需要项目侧提供源码或进一步扩展。遇到无法解析的 Schema，更新已有接口时预览沿用 YApi 现有值，创建新接口时会提示缺失类型。
 
 ## 本地开发
 

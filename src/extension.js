@@ -88,21 +88,26 @@ function activate(context) {
         return { routes, scan, options };
     }
 
-    /** 扫描当前工作区所有本地文件夹中的 Spring MVC Controller 并提取接口列表。 */
+    /** 扫描当前工作区所有本地文件夹中的 Spring MVC Controller（及可选 FeignClient）并提取接口列表。 */
     async function scanWorkspaceEndpoints() {
         const folders = (vscode.workspace.workspaceFolders || []).filter(folder => folder.uri.scheme === 'file');
         if (!folders.length) return [];
-        const fileLists = await Promise.all(folders.map(folder => vscode.workspace.findFiles(
-            new vscode.RelativePattern(folder.uri, '**/src/main/java/**/*.java'),
-            '**/{target,build,.git,node_modules}/**',
-        )));
-        const files = fileLists.flat().map(file => file.fsPath);
-        if (!files.length) return [];
-        const scan = await scanWorkspaceJava({
-            extensionPath: context.extensionPath,
-            files,
-        });
-        return extractWorkspaceRoutes(scan);
+        const folderMethods = await Promise.all(folders.map(async folder => {
+            const files = (await vscode.workspace.findFiles(
+                new vscode.RelativePattern(folder.uri, '**/src/main/java/**/*.java'),
+                '**/{target,build,.git,node_modules}/**',
+            )).map(file => file.fsPath);
+            if (!files.length) return [];
+            const includeFeignClients = vscode.workspace.getConfiguration?.('springYapi', folder.uri)
+                ?.get?.('includeFeignClients', true) ?? true;
+            const scan = await scanWorkspaceJava({
+                extensionPath: context.extensionPath,
+                files,
+                includeFeignClients,
+            });
+            return scan.methods;
+        }));
+        return extractWorkspaceRoutes({ methods: folderMethods.flat() });
     }
 
     let apiTreeProvider;
@@ -143,6 +148,17 @@ function activate(context) {
         }
         if (typeof vscode.workspace.onDidChangeWorkspaceFolders === 'function') {
             context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(scheduleRefresh));
+        }
+        if (typeof vscode.workspace.onDidChangeConfiguration === 'function') {
+            context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+                const affects = event.affectsConfiguration('springYapi.includeFeignClients')
+                    || (vscode.workspace.workspaceFolders || []).some(
+                        folder => event.affectsConfiguration('springYapi.includeFeignClients', folder.uri),
+                    );
+                if (affects) {
+                    apiTreeProvider.refresh();
+                }
+            }));
         }
     }
 

@@ -340,7 +340,7 @@ function defaultResponseWrapper(declaration, annotations) {
 }
 
 /** 读取方法声明的源码范围、返回类型、注释、所属文件及参数。 */
-function readMethod(node, owner, ownerAnnotations, ownerDoc, ownerStart, sourceFile, methods) {
+function readMethod(node, owner, ownerAnnotations, ownerDoc, ownerStart, ownerKind, sourceFile, methods) {
     if (node.hasError) return;
     const returnTypeNode = node.childForFieldName('type');
     const nameNode = node.childForFieldName('name');
@@ -386,6 +386,7 @@ function readMethod(node, owner, ownerAnnotations, ownerDoc, ownerStart, sourceF
         owner,
         ownerDoc,
         ownerStart,
+        ownerKind,
         sourceFile,
         name: nameNode.text,
         doc: extractJavadoc(node),
@@ -398,9 +399,19 @@ function readMethod(node, owner, ownerAnnotations, ownerDoc, ownerStart, sourceF
     });
 }
 
-/** 读取类、接口、枚举和记录的类型结构，选中文件或全量扫描模式下记录可发现的 Controller 方法。 */
+/** 读取类、接口、枚举和记录的类型结构，选中文件或全量扫描模式下记录可发现的 Controller / FeignClient 方法。 */
 function readTypeDeclaration(declaration, context) {
-    const { packageName, imports, enclosing, selected, scanAll, sourceFile, types, methods } = context;
+    const {
+        packageName,
+        imports,
+        enclosing,
+        selected,
+        scanAll,
+        includeFeignClients = true,
+        sourceFile,
+        types,
+        methods,
+    } = context;
     const nameNode = declaration.childForFieldName('name');
     if (!nameNode) return;
     const simpleName = nameNode.text;
@@ -439,9 +450,12 @@ function readTypeDeclaration(declaration, context) {
         }
     }
 
-    const controller = Object.hasOwn(annotations, 'RestController') || Object.hasOwn(annotations, 'Controller');
-    const ownerDoc = controller && selected ? extractJavadoc(declaration) : null;
-    const ownerStart = controller && selected ? declaration.startPosition.row + 1 : 1;
+    const isController = Object.hasOwn(annotations, 'RestController') || Object.hasOwn(annotations, 'Controller');
+    const isFeignClient = includeFeignClients && Object.hasOwn(annotations, 'FeignClient');
+    const endpointOwner = isController || isFeignClient;
+    const ownerKind = isController ? 'controller' : (isFeignClient ? 'feign' : undefined);
+    const ownerDoc = endpointOwner && selected ? extractJavadoc(declaration) : null;
+    const ownerStart = endpointOwner && selected ? declaration.startPosition.row + 1 : 1;
 
     const body = declaration.childForFieldName('body');
     const memberContainers = [];
@@ -480,8 +494,8 @@ function readTypeDeclaration(declaration, context) {
                     const dims = decl.childForFieldName('dimensions')?.text || '';
                     fields.push(buildVariable(fieldNameNode.text, fieldTypeNode.text + dims, doc, modifiers));
                 }
-            } else if (selected && controller && member.type === 'method_declaration') {
-                readMethod(member, id, annotations, ownerDoc, ownerStart, sourceFile, methods);
+            } else if (selected && endpointOwner && member.type === 'method_declaration') {
+                readMethod(member, id, annotations, ownerDoc, ownerStart, ownerKind, sourceFile, methods);
             }
         }
     }
@@ -511,7 +525,7 @@ function readTypeDeclaration(declaration, context) {
 }
 
 /** 解析单个 Java 源文件并将结果写入 types 与 methods 集合。 */
-function parseJavaUnit(parser, content, { sourceFile, selected, scanAll, types, methods }) {
+function parseJavaUnit(parser, content, { sourceFile, selected, scanAll, includeFeignClients = true, types, methods }) {
     const tree = parser.parse(content);
     try {
         const root = tree.rootNode;
@@ -547,6 +561,7 @@ function parseJavaUnit(parser, content, { sourceFile, selected, scanAll, types, 
                     enclosing: '',
                     selected,
                     scanAll,
+                    includeFeignClients,
                     sourceFile,
                     types,
                     methods,
