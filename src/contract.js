@@ -16,7 +16,18 @@ const scalarTypes = {
     Object: 'object',
 };
 const listTypes = new Set(['List', 'Set', 'Collection', 'Iterable', 'ArrayList', 'HashSet']);
+const multipartFileTypes = new Set(['MultipartFile', 'Part', 'FilePart']);
 const transportTypes = new Set(['HttpServletRequest', 'HttpServletResponse', 'Principal', 'BindingResult', 'Model']);
+
+/** 判断参数类型是否为文件上传类型（含数组与集合形式）。 */
+function isMultipartFileType(type) {
+    const name = shortName(type.name);
+    if (multipartFileTypes.has(name)) return true;
+    if ((name === '[]' || listTypes.has(name)) && type.args.length === 1) {
+        return isMultipartFileType(type.args[0]);
+    }
+    return false;
+}
 
 /** 从 AST 类型文本中拆分最外层泛型参数，保留参数的声明上下文。 */
 function parseType(text, owner) {
@@ -426,16 +437,32 @@ function makeContract(route, scan, settings = {}) {
         title: description(route.doc) || route.name,
         req_params: [], req_query: [], req_headers: [],
     };
+    let hasFormBody = false;
+    const reqBodyForm = [];
+    const pushFormField = (bindingName, binding, item, file) => {
+        hasFormBody = true;
+        const entry = parameter(bindingName, binding, item, route);
+        if (!isIgnored(request.ignored, item, entry.name)) {
+            const { name, ...rest } = entry;
+            reqBodyForm.push({ name, type: file ? 'file' : 'text', ...rest });
+        }
+    };
     const bindings = { PathVariable: 'req_params', RequestParam: 'req_query', RequestHeader: 'req_headers' };
     for (const item of route.parameters) {
+        const paramType = parseType(item.type, route.owner);
+        const isFile = isMultipartFileType(paramType);
         const tag = Object.keys(bindings).find(name => Object.hasOwn(item.annotations, name));
-        if (tag) {
+        if (Object.hasOwn(item.annotations, 'RequestPart')) {
+            pushFormField('RequestPart', item.annotations.RequestPart, item, isFile);
+        } else if (tag === 'RequestParam' && isFile) {
+            pushFormField('RequestParam', item.annotations.RequestParam, item, true);
+        } else if (tag) {
             const entry = parameter(tag, item.annotations[tag], item, route);
             if (tag !== 'RequestParam' || !isIgnored(request.ignored, item, entry.name)) {
                 result[bindings[tag]].push(entry);
             }
         } else if (Object.hasOwn(item.annotations, 'SpringQueryMap')) {
-            const expanded = expandQueryMap(parseType(item.type, route.owner), request);
+            const expanded = expandQueryMap(paramType, request);
             if (expanded === null) {
                 request.warnings.add(t('contract.unresolvedParamBinding', { name: item.name }));
             } else {
@@ -444,9 +471,11 @@ function makeContract(route, scan, settings = {}) {
         } else if (item.annotations.RequestBody) {
             result.req_body_type = 'json';
             result.req_body_is_json_schema = true;
-            result.req_body_other = JSON.stringify(makeSchema(parseType(item.type, route.owner), request));
+            result.req_body_other = JSON.stringify(makeSchema(paramType, request));
         } else if (!transportTypes.has(shortName(item.type))) {
-            if (Object.hasOwn(scalarTypes, shortName(item.type)) && !item.annotations.ModelAttribute) {
+            if (isFile && !item.annotations.ModelAttribute) {
+                pushFormField('RequestPart', { required: false }, item, true);
+            } else if (Object.hasOwn(scalarTypes, shortName(item.type)) && !item.annotations.ModelAttribute) {
                 if (!request.ignored.has(item.name)) {
                     result.req_query.push(parameter('RequestParam', { required: false }, item, route));
                 }
@@ -454,6 +483,10 @@ function makeContract(route, scan, settings = {}) {
                 request.warnings.add(t('contract.unresolvedParamBinding', { name: item.name }));
             }
         }
+    }
+    if (hasFormBody) {
+        result.req_body_type = 'form';
+        result.req_body_form = reqBodyForm;
     }
     const pathNames = [...route.path.matchAll(/\{([^{}]+)\}/g)].map(match => match[1]);
     result.req_params = pathNames.map(name =>
