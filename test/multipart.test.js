@@ -254,6 +254,36 @@ test('支持 @RequestParam MultipartFile 与未注解的 MultipartFile/Part/File
     ]);
 });
 
+test('所有 multipart 字段均被 ignoreRequestFields 排除时输出空表单并清理已有文档中的字段', () => {
+    const scan = createMultipartScan();
+    const [route] = selectRoutes(scan, 12);
+    const contract = makeContract(route, scan, { ignoreRequestFields: ['file'] });
+
+    assert.deepEqual(contract.requestWarnings, []);
+    assert.equal(contract.result.req_body_type, 'form');
+    assert.deepEqual(contract.result.req_body_form, []);
+
+    const existing = {
+        _id: 42,
+        project_id: 4,
+        catid: 7,
+        title: '批量导入工单',
+        method: 'POST',
+        path: '/import/order/file',
+        req_body_type: 'form',
+        req_body_form: [
+            { _id: 'f1', name: 'file', type: 'file', required: '1', desc: '上传的表格文件' },
+        ],
+        req_query: [
+            { _id: 'q1', name: 'operator_id', required: '1', desc: '操作人 ID' },
+        ],
+    };
+
+    const update = planSave({ existing, contract, projectId: 4 });
+    assert.equal(update.payload.req_body_type, 'form');
+    assert.deepEqual(update.payload.req_body_form, []);
+});
+
 test('tree-sitter 端到端解析 @RequestPart MultipartFile 控制器源码', { skip: !hasTreeSitter }, async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'spring-yapi-multipart-'));
     try {

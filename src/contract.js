@@ -437,8 +437,10 @@ function makeContract(route, scan, settings = {}) {
         title: description(route.doc) || route.name,
         req_params: [], req_query: [], req_headers: [],
     };
+    let hasFormBody = false;
     const reqBodyForm = [];
     const pushFormField = (bindingName, binding, item, file) => {
+        hasFormBody = true;
         const entry = parameter(bindingName, binding, item, route);
         if (!isIgnored(request.ignored, item, entry.name)) {
             const { name, ...rest } = entry;
@@ -482,7 +484,7 @@ function makeContract(route, scan, settings = {}) {
             }
         }
     }
-    if (reqBodyForm.length) {
+    if (hasFormBody) {
         result.req_body_type = 'form';
         result.req_body_form = reqBodyForm;
     }
