@@ -321,6 +321,99 @@ test('API 列表区分展示 @FeignClient 节点（symbol-interface 图标、Fei
     assert.match(item.tooltip, /@FeignClient\(user-service\)/);
 });
 
+test('多根工作区按每个文件夹 URI 独立读取 springYapi.includeFeignClients 并响应文件夹级配置变更', async () => {
+    const Module = require('node:module');
+    const originalLoad = Module._load;
+    const scanCalls = [];
+    let treeProvider;
+    let configChangeListener;
+    const changeEvents = [];
+
+    const folderA = { name: 'service-a', uri: { scheme: 'file', fsPath: '/ws/service-a' } };
+    const folderB = { name: 'service-b', uri: { scheme: 'file', fsPath: '/ws/service-b' } };
+    const folderSettings = new Map([
+        [folderA.uri.fsPath, false],
+        [folderB.uri.fsPath, true],
+    ]);
+
+    const mockVscode = {
+        env: { language: 'zh-cn' },
+        EventEmitter: class {
+            constructor() { this.event = listener => { this.listener = listener; return { dispose: () => {} }; }; }
+            fire() { changeEvents.push(true); if (this.listener) this.listener(); }
+            dispose() {}
+        },
+        RelativePattern: class {
+            constructor(base, pattern) { this.base = base; this.pattern = pattern; }
+        },
+        TreeItem: class {
+            constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; }
+        },
+        TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+        ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
+        ThemeColor: class { constructor(id) { this.id = id; } },
+        Uri: { file: fsPath => ({ scheme: 'file', fsPath }) },
+        commands: { registerCommand: () => ({ dispose: () => {} }) },
+        window: {
+            createTreeView: (_id, opts) => { treeProvider = opts.treeDataProvider; return { dispose: () => {} }; },
+            showErrorMessage: () => {},
+            showInformationMessage: () => {},
+        },
+        workspace: {
+            workspaceFolders: [folderA, folderB],
+            registerTextDocumentContentProvider: () => ({ dispose: () => {} }),
+            onDidCloseTextDocument: () => ({ dispose: () => {} }),
+            onDidChangeConfiguration: listener => { configChangeListener = listener; return { dispose: () => {} }; },
+            findFiles: async pattern => [{ fsPath: `${pattern.base.fsPath}/src/main/java/Client.java` }],
+            getConfiguration: (_section, scope) => ({
+                get: (key, fallback) => {
+                    if (key !== 'includeFeignClients') return fallback;
+                    return scope && folderSettings.has(scope.fsPath) ? folderSettings.get(scope.fsPath) : fallback;
+                },
+            }),
+        },
+    };
+
+    const javaMock = {
+        scanJava: async () => ({ types: [], methods: [] }),
+        scanJavaSource: async () => ({ types: [], methods: [] }),
+        scanWorkspaceJava: async ({ files, includeFeignClients }) => {
+            scanCalls.push({ files, includeFeignClients });
+            return { types: [], methods: [] };
+        },
+    };
+
+    const extensionPath = require.resolve('../src/extension');
+    delete require.cache[extensionPath];
+    Module._load = function (request, parent, isMain) {
+        if (request === 'vscode') return mockVscode;
+        if (request === './java' && parent?.filename === extensionPath) return javaMock;
+        return originalLoad.call(this, request, parent, isMain);
+    };
+    try {
+        const { activate } = require('../src/extension');
+        activate({ extensionPath: extensionRoot, subscriptions: [], workspaceState: { get: () => undefined } });
+        await treeProvider.getChildren();
+
+        assert.deepEqual(scanCalls, [
+            { files: ['/ws/service-a/src/main/java/Client.java'], includeFeignClients: false },
+            { files: ['/ws/service-b/src/main/java/Client.java'], includeFeignClients: true },
+        ]);
+
+        // 仅针对某个文件夹触发配置变更时，也应刷新 API 列表
+        changeEvents.length = 0;
+        configChangeListener({
+            affectsConfiguration: (section, scope) => (
+                section === 'springYapi.includeFeignClients' && scope?.fsPath === folderA.uri.fsPath
+            ),
+        });
+        assert.equal(changeEvents.length, 1);
+    } finally {
+        Module._load = originalLoad;
+        delete require.cache[extensionPath];
+    }
+});
+
 test('源码解析集成：扫描 @FeignClient 接口文件并响应 includeFeignClients 开关', { skip: !hasTreeSitter }, async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'spring-yapi-feign-'));
     try {

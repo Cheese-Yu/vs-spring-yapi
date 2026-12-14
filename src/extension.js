@@ -92,19 +92,22 @@ function activate(context) {
     async function scanWorkspaceEndpoints() {
         const folders = (vscode.workspace.workspaceFolders || []).filter(folder => folder.uri.scheme === 'file');
         if (!folders.length) return [];
-        const fileLists = await Promise.all(folders.map(folder => vscode.workspace.findFiles(
-            new vscode.RelativePattern(folder.uri, '**/src/main/java/**/*.java'),
-            '**/{target,build,.git,node_modules}/**',
-        )));
-        const files = fileLists.flat().map(file => file.fsPath);
-        if (!files.length) return [];
-        const includeFeignClients = vscode.workspace.getConfiguration?.('springYapi')?.get?.('includeFeignClients', true) ?? true;
-        const scan = await scanWorkspaceJava({
-            extensionPath: context.extensionPath,
-            files,
-            includeFeignClients,
-        });
-        return extractWorkspaceRoutes(scan);
+        const folderMethods = await Promise.all(folders.map(async folder => {
+            const files = (await vscode.workspace.findFiles(
+                new vscode.RelativePattern(folder.uri, '**/src/main/java/**/*.java'),
+                '**/{target,build,.git,node_modules}/**',
+            )).map(file => file.fsPath);
+            if (!files.length) return [];
+            const includeFeignClients = vscode.workspace.getConfiguration?.('springYapi', folder.uri)
+                ?.get?.('includeFeignClients', true) ?? true;
+            const scan = await scanWorkspaceJava({
+                extensionPath: context.extensionPath,
+                files,
+                includeFeignClients,
+            });
+            return scan.methods;
+        }));
+        return extractWorkspaceRoutes({ methods: folderMethods.flat() });
     }
 
     let apiTreeProvider;
@@ -148,7 +151,11 @@ function activate(context) {
         }
         if (typeof vscode.workspace.onDidChangeConfiguration === 'function') {
             context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
-                if (event.affectsConfiguration('springYapi.includeFeignClients')) {
+                const affects = event.affectsConfiguration('springYapi.includeFeignClients')
+                    || (vscode.workspace.workspaceFolders || []).some(
+                        folder => event.affectsConfiguration('springYapi.includeFeignClients', folder.uri),
+                    );
+                if (affects) {
                     apiTreeProvider.refresh();
                 }
             }));
