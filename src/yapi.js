@@ -232,6 +232,10 @@ function planSave({ existing, contract, categoryId, projectId }) {
         req_headers: mergeParams(previous.req_headers, result.req_headers, true),
     };
     if (!after.catid) throw new Error(t('yapi.missingCategory'));
+    if (!requestWarnings.length && Object.hasOwn(result, 'req_body_form')) {
+        after.req_body_form = mergeParams(previous.req_body_form, result.req_body_form);
+        after.req_body_type = result.req_body_type;
+    }
     for (const [field, warnings, typeField, schemaFlag] of [
         ['req_body_other', requestWarnings, 'req_body_type', 'req_body_is_json_schema'],
         ['res_body', responseWarnings, 'res_body_type', 'res_body_is_json_schema'],
